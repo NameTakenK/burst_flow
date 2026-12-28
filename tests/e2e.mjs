@@ -76,6 +76,7 @@ await new Promise((ok) => server.listen(0, ok));
 
 const browser = await chromium.launchPersistentContext(`${dir}/profile`, {
   channel: 'chromium', headless: true,
+  deviceScaleFactor: process.env.SHOT ? 2 : 1, // SHOT=파일.png 이면 README용 화면을 저장한다
   env: { ...process.env, LC_ALL: 'C.UTF-8' }, // 없으면 리눅스에서 한글 파일명이 거부된다
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-proxy-server', '--ignore-certificate-errors',
     `--host-resolver-rules=MAP *.google.com 127.0.0.1:${server.address().port},MAP *.googleusercontent.com 127.0.0.1:${server.address().port}`],

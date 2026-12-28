@@ -1,81 +1,158 @@
+<div align="center">
+
+<img src="extension/icon128.png" width="80" alt="">
+
 # Burst Flow
 
-Google Flow에 프롬프트 목록을 한 건씩 넣고, 생성된 이미지를 지정한 폴더와 파일명으로 저장하는 크롬 확장입니다.
+**Queue a spreadsheet of prompts in Google Flow and get every image saved to the folder and filename you chose.**
 
-> 실제 Flow 계정에서는 아직 검증하지 않았습니다. 처음에는 `sample.xlsx`의 3건으로 시험해 주세요.
+![Manifest V3](https://img.shields.io/badge/Chrome-Manifest_V3-1a5fd0)
+![Chrome 120+](https://img.shields.io/badge/Chrome-120%2B-1a5fd0)
+![No dependencies](https://img.shields.io/badge/runtime_dependencies-0-2a9d4a)
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
-## 설치
+**English** | [한국어](README.ko.md)
 
-1. `chrome://extensions`에서 **개발자 모드**를 켭니다.
-2. **압축해제된 확장 프로그램을 로드**를 눌러 `extension` 폴더를 선택합니다.
-3. 크롬 설정 > 다운로드에서 **다운로드 전에 각 파일의 저장 위치 확인**을 끕니다. 켜져 있으면 매번 창이 뜹니다.
+<img src="docs/screenshot.png" width="380" alt="Burst Flow side panel with a finished job, its preview and a skipped job">
 
-## 사용
+</div>
 
-1. Flow에서 **프로젝트**를 열고 에이전트 모드를 끕니다. 목록 정렬은 최신순이어야 합니다.
-2. 확장 아이콘을 눌러 사이드 패널을 열고 **연결 점검 > 점검**을 누릅니다.
-3. **이미지 설정 > Flow에서 목록 읽기**를 누르고 모델, 화질, 비율, 이미지 수를 고릅니다.
-4. 엑셀에서 복사해 붙여넣거나 엑셀(.xlsx)·CSV 파일을 불러온 뒤 **시작**을 누릅니다.
+> [!WARNING]
+> **Alpha.** Burst Flow has been tested against a mock of the Flow page, not yet against a live Flow account. Start with the three prompts in `sample.xlsx`.
 
-실행 중에는 사이드 패널을 닫아도 되지만 Flow 탭은 열어 두어야 합니다. Flow를 **별도 창**에 띄워 두는 것이 가장 안정적입니다. 가려진 탭은 화면 갱신이 늦을 수 있어, 결과가 안 보이면 확장이 Flow 탭을 앞으로 꺼냅니다. 크롬을 끄면 실행이 멈추고, 다시 켜서 **시작**을 누르면 남은 작업부터 이어집니다.
+Generating 100 images in Flow by hand means pasting 100 prompts, waiting 100 times, then downloading and renaming 100 files. Burst Flow does it from one list.
 
-같은 프로젝트에서 직접 생성하지 마세요. 다른 이미지가 섞일 수 있습니다.
-확장을 새 버전으로 바꾼 뒤에는 Flow 탭을 새로고침하세요.
+## Features
 
-### 목록 형식
+- **Spreadsheet in, named files out.** Load `.xlsx` or CSV, or paste cells straight from Excel.
+- **Image settings.** Choose the model, 1K/2K, aspect ratio and image count. Burst Flow applies them in Flow and checks that they took effect before generating.
+- **Original size.** Saves the original image rather than the on-screen thumbnail.
+- **Runs in the background.** Close the side panel and it keeps going. You get a notification when it finishes or stops.
+- **Edit as you go.** Edit, skip or regenerate individual jobs, even during a run.
+- **Paced.** Randomized gaps, long breaks and a daily cap keep requests from bunching up.
+- **Stops when it should.** CAPTCHAs, unusual-activity warnings and usage limits halt the run.
+- **Result sheet.** Export status and saved file paths as a CSV that you can load again.
+
+## Installation
+
+Burst Flow is not on the Chrome Web Store. Load it from source:
+
+1. [Download the ZIP](https://github.com/NameTakenK/burst_flow/archive/HEAD.zip) and extract it, or clone the repository:
+   ```sh
+   git clone https://github.com/NameTakenK/burst_flow.git
+   ```
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the `extension` folder.
+4. In Chrome's download settings, turn off **Ask where to save each file before downloading**. Otherwise a dialog appears for every image.
+
+After updating the extension, reload the Flow tab.
+
+## Quick start
+
+The interface is in Korean, so each label is given with its translation.
+
+1. Open a project in [Google Flow](https://flow.google.com). Turn Agent mode off and sort the media newest first.
+2. Click the Burst Flow icon to open the side panel.
+3. Under **연결 점검** (Connection check), click **점검** (Check).
+4. Under **이미지 설정** (Image settings), click **Flow에서 목록 읽기** (Read options from Flow), then choose your settings.
+5. Click **엑셀/CSV 파일** (Excel/CSV file) and select `sample.xlsx`.
+6. Click **시작** (Start).
+
+Keep the Flow tab open, ideally in its own window, and don't generate anything else in that project during a run. If a hidden tab shows no result, Burst Flow brings it to the front.
+
+## Job list format
 
 | 순서 | 프롬프트 | 폴더 | 파일명 |
 |---|---|---|---|
-| 1 | A red apple on a white table | 과일/빨강 | apple |
+| 1 | A red apple on a white table | fruit/red | apple |
 
-- 위 예시는 `다운로드/과일/빨강/apple.png`로 저장됩니다. 확장자는 실제 형식에 맞춰 붙습니다.
-- 엑셀 파일은 첫 번째 시트만 읽습니다.
-- 첫 줄에 제목이 있으면 열 순서는 자유입니다. 제목이 없으면 위 순서로 읽습니다.
-- 순서, 폴더, 파일명은 비워도 됩니다. 파일명이 없으면 `001`처럼 순서 번호를 씁니다.
-- 여러 장이면 `apple_1`, `apple_2`로 저장합니다. 같은 파일이 있으면 덮어쓰지 않고 번호를 붙입니다.
+This row is saved as `Downloads/fruit/red/apple.png`.
 
-### 작업 관리
+| Column | Accepted headers include | If empty |
+|---|---|---|
+| Order | `순서`, `order`, `no` | Row position |
+| Prompt | `프롬프트`, `prompt` | Error |
+| Folder | `폴더`, `folder`, `path` | `Downloads` |
+| Filename | `파일명`, `filename`, `name` | Order number, such as `001` |
 
-- 작업마다 **수정**, **건너뛰기**, **다시 생성** 버튼이 있습니다. 실행 중에도 아직 시작하지 않은 작업은 바꿀 수 있습니다.
-- 다시 생성해도 이전 파일은 지우지 않고 `apple (1).png`처럼 새로 저장합니다.
-- 끝나거나 문제가 생겨 멈추면 알림이 뜨고, 확장 아이콘에 남은 건수가 표시됩니다.
-- **결과표 저장**은 상태와 저장된 파일 경로를 CSV로 만듭니다. 이 파일은 다시 불러올 수 있습니다.
+- With a header row, columns can be in any order. Without one, use the order above.
+- Folders are always inside `Downloads`. Chrome does not let extensions save to absolute paths.
+- The file extension follows the actual image type, and existing files are never overwritten.
+- Several images per prompt are saved as `apple_1`, `apple_2` and so on.
+- Only the first sheet of an `.xlsx` file is read.
 
-## 이미지 설정
+## Pacing and limits
 
-시작할 때 Flow를 이미지 모드로 바꾸고 선택한 값을 적용한 뒤, 실제로 바뀌었는지 확인합니다. 다르면 생성하지 않고 멈춥니다.
-
-- "Flow 설정 그대로"를 고르면 그 항목은 건드리지 않습니다. 이미지 수는 항상 맞춥니다.
-- 1K/2K 선택이 없는 모델에서 1K를 고르면 그 모델의 기본 화질로 생성하고, 2K를 고르면 멈춥니다.
-- **시작할 때 Flow에 적용**을 끄면 Flow에서 직접 맞춰야 하고, 이미지 수도 같은 값으로 적어야 합니다.
-- 요금제를 고르면 Nano Banana 3의 하루 한도(Plus/Pro 1K 150장, 2K 75장 / Ultra 600장, 300장)에서 멈춥니다. 이 확장으로 만든 이미지만 셉니다. 값은 Flow 도움말의 검색 요약 기준이며, 바뀌면 `extension/lib.js`의 `QUOTA`를 고치면 됩니다.
-
-## 속도 조절
-
-기본값은 건마다 45~120초의 무작위 간격, 8~12건마다 5~12분 휴식, 하루 최대 100건입니다. 실패하면 간격을 늘리고, 3건 연속 실패하면 멈춥니다. 기본값으로 100건은 약 4시간이 걸립니다.
-
-간격은 요청이 몰리지 않게 할 뿐, 계정 제한을 막아 준다고 보장하지 않습니다. "비정상 활동" 경고, 캡차, 한도 초과가 보이면 즉시 멈추며 우회하지 않습니다.
-
-- **비정상 활동 경고:** 30분 동안, 24시간 안에 다시 받으면 24시간 동안 시작할 수 없습니다.
-- **너무 빠른 요청 안내:** 10분, 20분, 40분 쉬었다가 같은 작업을 다시 합니다. 그래도 이어지면 멈춥니다.
-
-## 상태
-
-| 상태 | 뜻 |
+| Setting | Default |
 |---|---|
-| 실패 | Flow가 생성을 거부함 |
-| 확인 필요 | 요청은 보냈을 수 있으나 결과를 모름. Flow에서 확인하세요 |
-| 저장 실패 | 이미지는 생성됨. **시작**을 누르면 저장만 다시 시도 |
+| Gap between prompts | 45–120 seconds, random |
+| Long break | 5–12 minutes, every 8–12 prompts |
+| Daily cap | 100 prompts |
+| Result timeout | 240 seconds |
 
-**실패한 작업 되돌리기**는 이 세 상태를 모두 새로 생성하므로 사용량이 중복될 수 있습니다.
+At these defaults, 100 prompts take about four hours.
 
-## 동작하지 않을 때
+| When Flow shows | Burst Flow |
+|---|---|
+| An unusual-activity warning | Stops and blocks restarts for 30 minutes, or 24 hours if it happens again within a day |
+| A "too quickly" notice | Waits 10, 20, then 40 minutes and retries the same prompt |
+| A CAPTCHA or a usage limit | Stops |
+| Three failures in a row | Stops |
 
-Flow 화면이 바뀌었을 수 있습니다. **연결 점검**에서 입력창과 생성 버튼을 직접 지정해 보고, 안 되면 **진단 정보 복사**의 내용을 전달해 주세요. 선택자는 `extension/content.js`에 있습니다.
+> [!IMPORTANT]
+> Pacing reduces load. It does **not** guarantee that your account won't be restricted. Burst Flow does not solve CAPTCHAs or bypass limits. Check that your use complies with Google's terms, and use it at your own risk.
 
-## 테스트
+## Troubleshooting
 
-```
+| Status | Meaning | What to do |
+|---|---|---|
+| **실패** (Failed) | Flow refused or failed the prompt | Edit it, or regenerate |
+| **확인 필요** (Needs checking) | The prompt may have been sent, but the result is unknown | Look in Flow before regenerating, to avoid paying twice |
+| **저장 실패** (Save failed) | The image exists but wasn't saved | Click **시작** (Start) to retry only the download |
+
+**The prompt box or button isn't found.** Flow's page may have changed. Set them by hand under **연결 점검** (Connection check). If that doesn't help, click **진단 정보 복사** (Copy diagnostics) and [open an issue](https://github.com/NameTakenK/burst_flow/issues) with the result. It describes the page structure and leaves out your prompts and account details.
+
+**Applying settings fails.** Turn off **시작할 때 Flow에 적용** (Apply to Flow on start), set everything in Flow yourself, and enter the same image count in Burst Flow.
+
+## Privacy
+
+Burst Flow has no server, analytics or third-party code. Your job list and settings stay in Chrome's local extension storage, and prompts are sent only to Google Flow.
+
+| Permission | Used for |
+|---|---|
+| Access to Flow sites | Entering prompts and reading results |
+| `downloads` | Saving images |
+| `storage` | Keeping the job list and settings |
+| `scripting`, `sidePanel` | Working with the Flow page and showing the panel |
+| `alarms`, `power`, `notifications` | Resuming, keeping the computer awake and alerting you |
+
+## Development
+
+There is no build step. Edit the files in `extension/` and reload the extension.
+
+| File | Role |
+|---|---|
+| `background.js` | Owns the queue; generates, paces and downloads |
+| `content.js` | Reads and operates the Flow page; all page selectors live here |
+| `panel.js` | Side panel interface |
+| `lib.js` | Pure functions for parsing, filenames, pacing and image matching |
+| `xlsx.js` | Minimal `.xlsx` reader |
+
+Run the tests with Node.js 22. The end-to-end tests also need Playwright and OpenSSL, and use a local mock page, never the real Flow.
+
+```sh
 node --test tests/lib.test.mjs
-node tests/e2e.mjs normal   # multi, blocked, timeout, video, scroll, busy, quota, moved, excel, recover, killgen (Playwright 필요, 모의 페이지 사용)
+node tests/e2e.mjs normal
 ```
+
+Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`.
+
+Bug reports and pull requests are welcome.
+
+## License
+
+No license has been chosen yet, so default copyright applies and all rights are reserved.
+
+---
+
+Burst Flow is an independent project. It is not affiliated with or endorsed by Google. Google Flow and Chrome are trademarks of Google LLC.
