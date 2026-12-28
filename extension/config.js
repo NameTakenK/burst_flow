@@ -2,7 +2,7 @@ export const DEFAULTS = {
   // 속도와 안전
   gapMin: 45, gapMax: 120, everyMin: 8, everyMax: 12, breakMin: 5, breakMax: 12, dailyMax: 100, timeout: 240,
   // 이미지 설정. 빈 값은 Flow의 현재 설정을 그대로 쓴다는 뜻
-  perPrompt: 1, apply: true, model: '', resolution: '', aspect: '', plan: '',
+  perPrompt: 1, apply: true, trusted: false, model: '', resolution: '', aspect: '', plan: '',
 };
 export const LABEL = {
   pending: '대기', running: '생성 중', done: '완료', failed: '실패', skipped: '건너뜀',

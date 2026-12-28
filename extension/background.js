@@ -8,7 +8,6 @@ import { Halt, flowTab, call, assertReady } from './flow.js';
 import { DEFAULTS, today } from './config.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const MANUAL_WAIT = 600; // 직접 눌러 주기를 기다리는 최대 시간(초)
 const BUSY_REST = 600; // "너무 빠른 요청" 안내 후 쉬는 시간(초). 이어지면 배로 늘린다.
 const MAX_RECOVER = 5;
 
@@ -117,7 +116,7 @@ async function learnExisting(tabId) {
 /** 결과가 나올 때까지 기다린다. { images, reason } 또는 시간 초과면 null */
 async function waitForResult(tabId, before, job) {
   const base = readTiles(before.tiles, seen);
-  let startedAt = Date.now(), revealed = false, entered = false, askedAt = 0;
+  let startedAt = Date.now(), revealed = false;
   let changedAt = startedAt, lastState = '', images = [], texts = [];
   while (Date.now() - startedAt < settings.timeout * 1000) {
     if (stopRequested) throw new Halt('정지했습니다. 진행 중이던 작업은 Flow에서 결과를 확인해 주세요.');
@@ -137,23 +136,11 @@ async function waitForResult(tabId, before, job) {
     const pending = !now.lost && now.pending > base.pending;
     // Flow는 생성한 뒤에도 프롬프트를 남겨 둘 수 있어, 맨 앞 타일까지 그대로일 때만 전송되지 않은 것으로 본다.
     const unsent = !images.length && !pending && !reason && s.front === before.front && s.draft === job.prompt.replace(/\s+/g, ' ');
-    const waited = (Date.now() - startedAt) / 1000;
-    if (unsent && !entered && waited > 8) {
-      entered = true;
-      await call(tabId, 'pressEnter', { selectors });
-      continue;
+    if (unsent && Date.now() - startedAt > 16000) {
+      throw new Halt(settings.trusted
+        ? '클릭했지만 Flow에 전송되지 않았습니다. 화면 캡처와 진단 정보를 보내주세요.'
+        : 'Flow가 자동 클릭을 받지 않습니다. "이미지 설정"에서 "실제 마우스 클릭 사용"을 켜고 다시 시작해 주세요.');
     }
-    if (unsent && entered && waited > 16) {
-      if (!askedAt) {
-        askedAt = Date.now();
-        chrome.notifications.create('manual', { type: 'basic', iconUrl: 'icon128.png', title: 'Burst Flow', message: `${job.order}번: Flow의 → 버튼을 눌러 주세요.` });
-      }
-      if (Date.now() - askedAt > MANUAL_WAIT * 1000) throw new Halt('자동 전송이 되지 않았고, → 버튼도 눌리지 않아 멈췄습니다.');
-      startedAt = Date.now() - 17000; // 누를 때까지 제한 시간을 세지 않는다
-      setStatus(`${job.order}번: 자동 전송이 안 됩니다. Flow의 → 버튼을 직접 눌러 주세요.`);
-      continue;
-    }
-    if (askedAt) chrome.notifications.clear('manual');
     const state = `${images.map((i) => i.keys[0])}/${now.pending}/${problems.length}`;
     if (state !== lastState) { lastState = state; changedAt = Date.now(); }
     const quiet = Date.now() - changedAt;
@@ -193,15 +180,41 @@ function assertQuota(applied) {
   }
 }
 
+/**
+ * Chrome 디버거로 생성 버튼을 마우스 클릭한다. Flow가 스크립트의 click()을 받지 않아 필요하다.
+ * 누르는 동안 크롬 위쪽에 "디버깅을 시작했습니다" 표시가 뜬다.
+ */
+async function trustedClick(tabId) {
+  const debuggee = { tabId };
+  const send = (method, params) => Promise.race([
+    chrome.debugger.sendCommand(debuggee, method, params),
+    sleep(10000).then(() => { throw new Error('응답 없음. Flow 창이 최소화되어 있지 않은지 확인해 주세요.'); }),
+  ]);
+  await chrome.tabs.update(tabId, { active: true });
+  await chrome.debugger.attach(debuggee, '1.3');
+  try {
+    await sleep(700); // 안내 표시줄이 생기면서 버튼 위치가 바뀐다
+    const { x, y } = await call(tabId, 'target', { selectors });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    await sleep(between(60, 140));
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+  } finally {
+    await chrome.debugger.detach(debuggee).catch(() => {});
+  }
+}
+
 /** 'done' | 'failed' | 'busy'(생성되지 않아 다시 해도 됨). 전체를 멈춰야 하면 Halt */
 async function generate(tabId, job, applied) {
   await update(job, 'running');
   let before;
-  try { before = await call(tabId, 'submit', { prompt: job.prompt, selectors }); }
-  catch (e) {
+  try {
+    before = await call(tabId, 'submit', { prompt: job.prompt, selectors, click: !settings.trusted });
+    if (settings.trusted) await trustedClick(tabId);
+  } catch (e) {
     // 연결이 끊긴 경우엔 버튼이 눌렸는지 알 수 없다.
     await update(job, 'check', e.message);
-    throw e;
+    throw e instanceof Halt ? e : new Halt(`생성 버튼을 누르지 못했습니다. (${e.message})`);
   }
   remember(before.tiles); // 앞 작업에서 늦게 나온 이미지를 이번 것으로 착각하지 않게 한다
   dailyNow().count++;

@@ -113,7 +113,7 @@ At these defaults, 100 prompts take about four hours.
 
 **The prompt box or button isn't found.** Flow's page may have changed. Set them by hand under **연결 점검** (Connection check). If that doesn't help, click **진단 정보 복사** (Copy diagnostics) and [open an issue](https://github.com/NameTakenK/burst_flow/issues) with the result. It describes the page structure and leaves out your prompts and account details.
 
-**Flow ignores the automatic click.** Burst Flow tries Enter next. If that also fails, it asks you to press the → button yourself, then carries on with downloading and naming.
+**Flow ignores the automatic click.** Turn on **실제 마우스 클릭 사용** (Use real mouse click). Burst Flow then clicks through Chrome's debugger API, which shows a "started debugging this browser" banner during each click. Don't dismiss it, and don't minimize the Flow window. This is off by default; decide for yourself whether the account risk is acceptable.
 
 **Applying settings fails.** Turn off **시작할 때 Flow에 적용** (Apply to Flow on start), set everything in Flow yourself, and enter the same image count in Burst Flow.
 
@@ -126,6 +126,7 @@ Burst Flow has no server, analytics or third-party code. Your job list and setti
 | Access to Flow sites | Entering prompts and reading results |
 | `downloads` | Saving images |
 | `storage` | Keeping the job list and settings |
+| `debugger` | Clicking the generate button, only when real mouse click is on |
 | `scripting`, `sidePanel` | Working with the Flow page and showing the panel |
 | `alarms`, `power`, `notifications` | Resuming, keeping the computer awake and alerting you |
 
@@ -148,7 +149,7 @@ node --test tests/lib.test.mjs
 node tests/e2e.mjs normal
 ```
 
-Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`, `agent`, `ignored`, `enter`.
+Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`, `agent`, `ignored`, `trusted`.
 
 Bug reports and pull requests are welcome.
 

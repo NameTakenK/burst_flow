@@ -7,7 +7,7 @@ import { DEFAULTS, LABEL, today } from './config.js';
 const $ = (id) => document.getElementById(id);
 const NUMBERS = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'number');
 const CHOICES = ['model', 'resolution', 'aspect', 'plan'];
-const LOCKED = ['load', 'file', 'retry', 'clear', 'check', 'pickEditor', 'pickSubmit', 'pickReset', 'readOptions', 'apply', 'perPrompt', ...CHOICES];
+const LOCKED = ['load', 'file', 'retry', 'clear', 'check', 'pickEditor', 'pickSubmit', 'pickReset', 'readOptions', 'apply', 'trusted', 'perPrompt', ...CHOICES];
 
 let jobs = [], settings = DEFAULTS, selectors = {}, daily = {}, options = { models: [], aspects: [] }, run = {};
 
@@ -74,10 +74,11 @@ function showSettings() {
   fill('aspect', options.aspects);
   $('plan').value = settings.plan;
   $('apply').checked = settings.apply;
+  $('trusted').checked = settings.trusted;
 }
 
 function readSettings() {
-  const next = { apply: $('apply').checked };
+  const next = { apply: $('apply').checked, trusted: $('trusted').checked };
   for (const k of CHOICES) next[k] = $(k).value;
   for (const k of NUMBERS) {
     const el = $(k);

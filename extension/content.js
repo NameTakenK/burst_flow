@@ -86,12 +86,15 @@
     return img ? imageKeys(img)[0] : first?.querySelector('*')?.localName ?? '';
   }
 
-  function pressEnter({ selectors }) {
-    const editor = findEditor(selectors.editor);
-    editor.focus();
-    for (const type of ['keydown', 'keypress', 'keyup']) {
-      editor.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-    }
+  /** 생성 버튼의 화면 좌표. 다른 것에 가려져 있으면 누르지 않는다. */
+  function target({ selectors }) {
+    const button = findSubmit(findEditor(selectors.editor), selectors.submit);
+    if (!button || isDisabled(button)) throw new Error('생성 버튼을 누를 수 없습니다.');
+    button.scrollIntoView({ block: 'nearest' });
+    const r = button.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (!button.contains(document.elementFromPoint(x, y))) throw new Error('생성 버튼이 다른 창에 가려져 있습니다.');
+    return { x, y };
   }
 
   function snapshot({ top, selectors = {} } = {}) {
@@ -294,7 +297,7 @@
     document.execCommand('insertText', false, text);
   }
 
-  async function submit({ prompt, selectors }) {
+  async function submit({ prompt, selectors, click = true }) {
     const editor = findEditor(selectors.editor);
     if (!editor) throw new Error('프롬프트 입력창을 찾지 못했습니다.');
     if (query(AGENT_ON).length || inAgentBox(editor)) throw new Error('에이전트 모드가 켜져 있습니다. 끄고 다시 시작해 주세요.');
@@ -312,7 +315,7 @@
     scrollToTop();
     await sleep(300);
     const before = snapshot();
-    button.click();
+    if (click) button.click();
     return before;
   }
 
@@ -381,7 +384,7 @@
     };
   }
 
-  const handlers = { check, snapshot, submit, pressEnter, pick, diagnose, readOptions, applySettings };
+  const handlers = { check, snapshot, submit, target, pick, diagnose, readOptions, applySettings };
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (!Object.hasOwn(handlers, msg?.burst)) return;
     (async () => handlers[msg.burst](msg))().then((value) => reply({ value }), (e) => reply({ error: e.message }));
