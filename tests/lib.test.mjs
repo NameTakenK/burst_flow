@@ -69,3 +69,17 @@ test('하루 한도와 경고 후 잠금', () => {
   assert.equal(L.cooldownMs(0, 1e12), 30 * 60e3);
   assert.equal(L.cooldownMs(1e12 - 3600e3, 1e12), 24 * 3600e3);
 });
+test('작업 수정 검사', () => {
+  const others = [{ folder: 'f', name: 'A' }];
+  assert.deepEqual(L.checkEdit({ prompt: ' a\nb ', folder: 'x\\y', name: 'n.png' }, others), { prompt: 'a b', folder: 'x/y', name: 'n' });
+  for (const bad of [{ prompt: '', folder: '', name: 'n' }, { prompt: 'p', folder: '', name: ' ' }, { prompt: 'p', folder: 'C:\\', name: 'n' }, { prompt: 'p', folder: 'F', name: 'a' }]) {
+    assert.throws(() => L.checkEdit(bad, others));
+  }
+});
+test('결과표는 그대로 다시 불러올 수 있다', () => {
+  const { jobs } = L.buildJobs('1,"a, ""b""",f,n\n2,c,,m');
+  jobs[0].images = [{ file: 'C:\\d\\n_1.png' }, { file: 'C:\\d\\n_2.png' }];
+  const again = L.buildJobs(L.resultCsv(jobs, { pending: '대기' }));
+  assert.deepEqual(again.errors, []);
+  assert.deepEqual(again.jobs.map((j) => [j.order, j.prompt, j.folder, j.name]), jobs.map((j) => [j.order, j.prompt, j.folder, j.name]));
+});

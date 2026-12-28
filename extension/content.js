@@ -84,6 +84,7 @@
       notices: query('mat-snack-bar-container, [role="alert"]').map((e) => norm(e.innerText)).filter(Boolean),
       blocked: (document.body.innerText.match(BLOCKED) ?? []).length,
       captcha: query('iframe[src*="recaptcha"][src*="bframe"]').some((f) => f.getBoundingClientRect().height > 100),
+      hidden: document.hidden,
       project: location.pathname.match(/\/project\/([^/]+)/)?.[1] ?? null,
     };
   }

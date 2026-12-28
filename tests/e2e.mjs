@@ -1,5 +1,5 @@
 // 모의 Flow 페이지에서 확장 전체 흐름을 시험한다. 실제 Flow에는 접속하지 않는다.
-// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved]
+// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved|excel|recover]
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -84,11 +84,18 @@ let failed = true;
 try {
   const sw = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker');
   const flow = browser.pages()[0];
+  // 크롬이 유휴 워커를 끄는 상황을 재현한다. 다음 명령이나 알람에 다시 깨어난다.
+  const killWorker = async (page) => {
+    const c = await browser.newCDPSession(page);
+    await c.send('ServiceWorker.enable');
+    await c.send('ServiceWorker.stopAllWorkers');
+    await c.detach();
+  };
   // Playwright가 다운로드 파일명을 임의로 바꾸지 않게 한다.
   const cdp = await browser.newCDPSession(flow);
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' });
   await flow.goto('https://flow.google.com/project/x');
-  const panel = await browser.newPage();
+  let panel = await browser.newPage();
   const errors = [];
   panel.on('pageerror', (e) => errors.push(e.message));
   panel.on('dialog', (d) => d.accept());
@@ -100,21 +107,30 @@ try {
     video: { apply: false },
     scroll: { timeout: 25 },
     busy: { timeout: 45 },
+    recover: { gapMin: 5, gapMax: 5 },
     quota: { perPrompt: 1, model: 'Nano Banana 3', resolution: '2K', plan: 'pro' },
   }[scenario] ?? {});
   if (scenario === 'quota') await panel.evaluate(() => chrome.storage.local.set({ daily: { date: new Date().toLocaleDateString('sv'), count: 75, images: { 'Nano Banana 3|2K': 75 } } }));
+  await killWorker(panel); // 워커가 메모리에 든 상태 대신 방금 바꾼 저장소를 읽게 한다
   if (scenario === 'video') await flow.evaluate(() => { st.mode = 'videocam'; ui(); });
   await panel.reload();
-  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok' }[scenario];
+  await panel.waitForFunction(() => document.querySelector('#start').onclick);
+  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok', recover: 'ok' }[scenario];
   const list = scenario === 'normal'
     ? '순서,프롬프트,폴더,파일명\n2,REJECT this,과일,bad\n1,"red apple, soft light",과일/빨강,사과\n3,banana,,바나나'
     : scenario === 'multi' ? '1,TWO cats,f,cat'
     : scenario === 'scroll' ? '1,SCROLL one,f,a\n2,plain,f,b' : `1,${word} one,f,a\n2,never sent,f,b`;
-  await panel.fill('#text', list);
-  await panel.click('#load');
+  if (scenario === 'excel') {
+    await panel.setInputFiles('#file', path.resolve(import.meta.dirname, '../sample.xlsx'));
+  } else {
+    await panel.fill('#text', list);
+    await panel.click('#load');
+  }
+  await panel.waitForSelector('#jobs tr');
   const runOnce = async () => {
     await panel.click('#start');
-    await panel.waitForFunction(() => document.querySelector('#stop').disabled, null, { timeout: 50000 });
+    await panel.waitForTimeout(700);
+    await panel.waitForFunction(() => document.querySelector('#stop').disabled, null, { timeout: 60000 });
   };
   if (scenario === 'normal') {
     await panel.click('#readOptions');
@@ -128,7 +144,42 @@ try {
   if (scenario === 'moved') { // 첫 작업이 끝나면 다른 프로젝트로 이동
     panel.waitForFunction(() => document.querySelector('td.done'), null, { timeout: 40000 }).then(() => flow.evaluate(() => history.pushState(0, '', '/project/other')));
   }
-  await runOnce();
+  if (scenario === 'excel') {
+    await panel.click('#jobs tr:nth-child(2) button:text("건너뛰기")');
+    await panel.click('#jobs tr:nth-child(3) button:text("수정")');
+    await panel.fill('#editName', 'apple');
+    await panel.fill('#editFolder', '과일/빨강');
+    await panel.click('#edit .primary'); // 1번과 이름이 겹쳐 거부되어야 한다
+    await panel.waitForFunction(() => document.querySelector('#editError').textContent.includes('같은 저장 이름'));
+    await panel.fill('#editName', '배');
+    await panel.click('#edit .primary');
+    await panel.waitForFunction(() => !document.querySelector('#edit').open && document.querySelector('#jobs').textContent.includes('과일/빨강/배'));
+    // 패널을 닫은 채로 끝까지 실행되어야 한다
+    const url = panel.url();
+    await panel.click('#start');
+    await panel.waitForFunction(() => !document.querySelector('#stop').disabled);
+    await panel.close();
+    await flow.waitForFunction(() => sent.length === 2, null, { timeout: 40000 });
+    await flow.waitForTimeout(9000);
+    panel = await browser.newPage();
+    panel.on('pageerror', (e) => errors.push(e.message));
+    await panel.goto(url);
+    await panel.waitForFunction(() => document.querySelector('#status').textContent.includes('모든 작업이 끝났습니다'), null, { timeout: 15000 });
+    assert.equal(await panel.evaluate(async () => Object.keys(await chrome.notifications.getAll()).length), 1);
+    await panel.evaluate(() => { const make = URL.createObjectURL; URL.createObjectURL = (b) => { b.text().then((t) => { window.csv = t; }); return make(b); }; });
+    await panel.click('#export');
+    await panel.waitForFunction(() => window.csv);
+    const csv = await panel.evaluate(() => window.csv);
+    assert.match(csv, /1,"A red apple on a white table, soft light",과일\/빨강,apple,완료,,.*apple\.png/);
+    assert.match(csv, /건너뜀/);
+    if (process.env.SHOT) await panel.setViewportSize({ width: 380, height: 760 }), await panel.screenshot({ path: process.env.SHOT });
+    await panel.waitForTimeout(500);
+  } else if (scenario === 'recover') {
+    await panel.click('#start');
+    await panel.waitForFunction(() => document.querySelector('td.done'), null, { timeout: 30000 });
+    await killWorker(panel); // 첫 작업 뒤 쉬는 동안 종료. 30초 알람이 깨워야 한다
+    await panel.waitForFunction(() => document.querySelectorAll('td.done').length === 2 && document.querySelector('#stop').disabled, null, { timeout: 60000 });
+  } else await runOnce();
   if (scenario === 'blocked') await runOnce(); // 잠금 때문에 아무것도 보내지 않아야 한다
   if (scenario === 'multi') {
     assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get()).jobs[0].status), 'unsaved');
@@ -155,11 +206,17 @@ try {
     assert.deepEqual(jobs.map((j) => j.status), ['done', 'failed', 'done']);
     assert.deepEqual(files, { '과일/빨강/사과.png': 'm1', '바나나.png': 'm3' });
     assert.equal(daily.count, 3);
-    if (process.env.SHOT) await panel.setViewportSize({ width: 380, height: 620 }), await panel.screenshot({ path: process.env.SHOT });
   } else if (scenario === 'multi') {
     assert.equal(sent.length, 1);
     assert.equal(jobs[0].status, 'done');
     assert.deepEqual(files, { 'f/cat_1.png': 'second', 'f/cat_2.png': 'm1' });
+  } else if (scenario === 'recover') {
+    assert.equal(sent.length, 2);
+    assert.deepEqual(files, { 'f/a.png': 'm1', 'f/b.png': 'm2' });
+  } else if (scenario === 'excel') {
+    assert.deepEqual(jobs.map((j) => j.status), ['done', 'skipped', 'done']);
+    delete files[Object.keys(files).find((f) => f.endsWith('.csv'))];
+    assert.deepEqual(files, { '과일/빨강/apple.png': 'm1', '과일/빨강/배.png': 'm2' });
   } else if (scenario === 'scroll') {
     assert.deepEqual(files, { 'f/a.png': 'm1', 'f/b.png': 'm2' });
   } else if (scenario === 'busy') {

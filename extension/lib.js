@@ -41,6 +41,7 @@ function detectDelimiter(text) {
   return ',';
 }
 
+const oneLine = (s) => s.trim().replace(/\s*[\r\n]+\s*/g, ' ');
 const clean = (s) => s.replace(/[\u0000-\u001f<>:"|?*\\/]/g, '_').trim().replace(/^\.+|[. ]+$/g, '');
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 const safeSegment = (s) => { const c = clean(s).slice(0, 120).trim(); return RESERVED.test(c) ? `_${c}` : c; };
@@ -60,9 +61,10 @@ export function sanitizeFolder(s) {
   return parts.map(safeSegment).filter(Boolean).join('/');
 }
 
+export const buildJobs = (text) => tableToJobs(parseTable(text));
+
 /** 표를 작업 목록으로 바꾼다. 문제가 있으면 errors에 담는다. */
-export function buildJobs(text) {
-  const table = parseTable(text);
+export function tableToJobs(table) {
   const errors = [];
   if (!table.length) return { jobs: [], errors: ['내용이 비어 있습니다.'] };
 
@@ -78,7 +80,7 @@ export function buildJobs(text) {
     const line = `${i + 1}번째 작업`;
     const get = (k) => (col[k] >= 0 ? r[col[k]] ?? '' : '').trim();
     // 줄바꿈은 편집기에서 제출(Enter)로 처리될 수 있으므로 공백으로 바꾼다.
-    const prompt = get('prompt').replace(/\s*[\r\n]+\s*/g, ' ');
+    const prompt = oneLine(get('prompt'));
     if (!prompt) return errors.push(`${line}: 프롬프트가 비어 있습니다.`);
     // 쉼표를 따옴표로 감싸지 않은 CSV는 열이 밀려 엉뚱한 프롬프트로 생성된다.
     if (r.length > table[0].length && r.slice(table[0].length).some((c) => c.trim())) {
@@ -188,3 +190,20 @@ export const quotaFor = (plan, applied) => QUOTA[plan]?.[quotaKey(applied)] ?? I
 
 /** 경고 후 재시작을 막을 시간(ms). 하루 안에 다시 경고를 받으면 24시간. */
 export const cooldownMs = (lastBlockedAt, now) => (lastBlockedAt && now - lastBlockedAt < 864e5 ? 864e5 : 18e5);
+
+/** 패널에서 고친 내용을 검사해 저장할 값으로 바꾼다. */
+export function checkEdit({ prompt, folder, name }, others) {
+  const next = { prompt: oneLine(prompt), folder: sanitizeFolder(folder), name: sanitizeName(name) };
+  if (!next.prompt) throw new Error('프롬프트가 비어 있습니다.');
+  if (!next.name) throw new Error('파일명이 비어 있습니다.');
+  const key = (j) => `${j.folder}/${j.name}`.toLowerCase();
+  if (others.some((j) => key(j) === key(next))) throw new Error('같은 저장 이름을 쓰는 작업이 있습니다.');
+  return next;
+}
+
+/** 결과표. 앞 네 열은 입력 형식과 같아 그대로 다시 불러올 수 있다. BOM은 엑셀에서 한글이 깨지지 않게 한다. */
+export function resultCsv(jobs, labels) {
+  const cell = (v) => (/[",\r\n\t]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : String(v));
+  const rows = jobs.map((j) => [j.order, j.prompt, j.folder, j.name, labels[j.status], j.note, j.images.map((i) => i.file).filter(Boolean).join('\n')]);
+  return '\uFEFF' + [['순서', '프롬프트', '폴더', '파일명', '상태', '비고', '저장된 파일'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+}
