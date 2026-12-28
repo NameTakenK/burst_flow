@@ -9,6 +9,7 @@
 ![Manifest V3](https://img.shields.io/badge/Chrome-Manifest_V3-1a5fd0)
 ![Chrome 120+](https://img.shields.io/badge/Chrome-120%2B-1a5fd0)
 ![No dependencies](https://img.shields.io/badge/runtime_dependencies-0-2a9d4a)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2a9d4a)](LICENSE)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
 
 **English** | [한국어](README.ko.md)
@@ -151,7 +152,7 @@ Bug reports and pull requests are welcome.
 
 ## License
 
-No license has been chosen yet, so default copyright applies and all rights are reserved.
+[MIT](LICENSE) © 2026 NameTakenK
 
 ---
 

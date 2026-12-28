@@ -81,3 +81,7 @@ Flow 화면이 바뀌었을 수 있습니다. **연결 점검**에서 입력창�
 node --test tests/lib.test.mjs
 node tests/e2e.mjs normal   # multi, blocked, timeout, video, scroll, busy, quota, moved, excel, recover, killgen (Playwright 필요, 모의 페이지 사용)
 ```
+
+## 라이선스
+
+[MIT](LICENSE) © 2026 NameTakenK
