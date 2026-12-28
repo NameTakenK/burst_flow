@@ -113,6 +113,8 @@ At these defaults, 100 prompts take about four hours.
 
 **The prompt box or button isn't found.** Flow's page may have changed. Set them by hand under **연결 점검** (Connection check). If that doesn't help, click **진단 정보 복사** (Copy diagnostics) and [open an issue](https://github.com/NameTakenK/burst_flow/issues) with the result. It describes the page structure and leaves out your prompts and account details.
 
+**Flow ignores the automatic click.** Burst Flow tries Enter next. If that also fails, it asks you to press the → button yourself, then carries on with downloading and naming.
+
 **Applying settings fails.** Turn off **시작할 때 Flow에 적용** (Apply to Flow on start), set everything in Flow yourself, and enter the same image count in Burst Flow.
 
 ## Privacy
@@ -146,7 +148,7 @@ node --test tests/lib.test.mjs
 node tests/e2e.mjs normal
 ```
 
-Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`, `agent`, `ignored`.
+Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`, `agent`, `ignored`, `enter`.
 
 Bug reports and pull requests are welcome.
 

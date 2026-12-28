@@ -1,5 +1,5 @@
 // 모의 Flow 페이지에서 확장 전체 흐름을 시험한다. 실제 Flow에는 접속하지 않는다.
-// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved|excel|recover|killgen|noclass|agent|ignored]
+// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved|excel|recover|killgen|noclass|agent|ignored|enter]
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -110,15 +110,21 @@ try {
     busy: { timeout: 45 },
     recover: { gapMin: 5, gapMax: 5 },
     killgen: { gapMin: 2, gapMax: 2 },
+    ignored: { timeout: 40 },
+    enter: { timeout: 40 },
     agent: { model: 'Nano Banana 3', resolution: '1K' },
-    ignored: { timeout: 60 },
     noclass: { model: 'Nano Banana 3', resolution: '1K' },
     quota: { perPrompt: 1, model: 'Nano Banana 3', resolution: '2K', plan: 'pro' },
   }[scenario] ?? {});
   if (scenario === 'quota') await panel.evaluate(() => chrome.storage.local.set({ daily: { date: new Date().toLocaleDateString('sv'), count: 75, images: { 'Nano Banana 3|2K': 75 } } }));
   await killWorker(panel); // 워커가 메모리에 든 상태 대신 방금 바꾼 저장소를 읽게 한다
   if (scenario === 'noclass') await flow.evaluate(() => trig.removeAttribute('class'));
-  if (scenario === 'ignored') await flow.evaluate(() => { go.onclick = null; });
+  // 프로그램의 클릭은 무시하고 사람의 클릭(또는 Enter)만 받는 화면
+  if (scenario === 'ignored' || scenario === 'enter') await flow.evaluate((enter) => {
+    const send = go.onclick;
+    go.onclick = (e) => { if (e.isTrusted) send(); };
+    if (enter) ed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+  }, scenario === 'enter');
   if (scenario === 'agent') await flow.evaluate(() => {
     // 에이전트 패널이 열린 화면: 입력창이 패널 안에 있고 설정 버튼은 없다.
     const box = document.querySelector('flow-prompt-box'), home = box.parentElement;
@@ -135,7 +141,7 @@ try {
   if (scenario === 'video') await flow.evaluate(() => { st.mode = 'videocam'; ui(); });
   await panel.reload();
   await panel.waitForFunction(() => document.querySelector('#start').onclick);
-  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok', recover: 'ok', killgen: 'ok', noclass: 'ok', agent: 'ok', ignored: 'ok' }[scenario];
+  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok', recover: 'ok', killgen: 'ok', noclass: 'ok', agent: 'ok', ignored: 'ok', enter: 'ok' }[scenario];
   const list = scenario === 'normal'
     ? '순서,프롬프트,폴더,파일명\n2,REJECT this,과일,bad\n1,"red apple, soft light",과일/빨강,사과\n3,banana,,바나나'
     : scenario === 'multi' ? '1,TWO cats,f,cat'
@@ -211,6 +217,14 @@ try {
     await panel.click('#diagnose');
     await panel.waitForFunction(() => window.diag);
     assert.ok(JSON.parse(await panel.evaluate(() => window.diag)).composerButtons.length >= 3);
+  } else if (scenario === 'ignored') {
+    await panel.click('#start');
+    for (let i = 0; i < 2; i++) {
+      await panel.waitForFunction(() => document.querySelector('#status').textContent.includes('직접 눌러'), null, { timeout: 30000 });
+      await flow.click('#go');
+      await panel.waitForFunction((n) => document.querySelectorAll('td.done').length === n, i + 1, { timeout: 30000 });
+    }
+    await panel.waitForFunction(() => document.querySelector('#stop').disabled);
   } else await runOnce();
   if (scenario === 'blocked') await runOnce(); // 잠금 때문에 아무것도 보내지 않아야 한다
   if (scenario === 'multi') {
@@ -246,9 +260,11 @@ try {
     assert.deepEqual(sent, ['ok one', 'never sent'].map((t) => `${t}|image,Nano Banana 3,1K,16:9,x1`));
     assert.equal(await flow.evaluate(() => document.querySelectorAll('flow-agent-panel, .switch[aria-pressed=true]').length), 0);
   } else if (scenario === 'ignored') {
-    assert.equal(sent.length, 0);
-    assert.deepEqual(jobs.map((j) => j.status), ['check', 'pending']);
-    assert.match(status, /전송되지 않았습니다/);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(files, { 'f/a.png': 'm1', 'f/b.png': 'm2' });
+  } else if (scenario === 'enter') {
+    assert.equal(sent.length, 2);
+    assert.deepEqual(files, { 'f/a.png': 'm1', 'f/b.png': 'm2' });
   } else if (scenario === 'noclass') {
     assert.deepEqual(sent, ['ok one', 'never sent'].map((t) => `${t}|image,Nano Banana 3,1K,16:9,x1`));
   } else if (scenario === 'killgen') {

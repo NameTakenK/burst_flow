@@ -8,6 +8,7 @@ import { Halt, flowTab, call, assertReady } from './flow.js';
 import { DEFAULTS, today } from './config.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MANUAL_WAIT = 600; // 직접 눌러 주기를 기다리는 최대 시간(초)
 const BUSY_REST = 600; // "너무 빠른 요청" 안내 후 쉬는 시간(초). 이어지면 배로 늘린다.
 const MAX_RECOVER = 5;
 
@@ -47,7 +48,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
 async function download(url, path) {
   naming.set(url, path);
   try {
-    const id = await chrome.downloads.download({ url, filename: path(), conflictAction: 'uniquify' });
+    const id = await chrome.downloads.download({ url, filename: path(), conflictAction: 'uniquify', saveAs: false });
     for (let i = 0; i < 240; i++) {
       const [item] = await chrome.downloads.search({ id });
       if (item?.state === 'complete') {
@@ -116,7 +117,7 @@ async function learnExisting(tabId) {
 /** 결과가 나올 때까지 기다린다. { images, reason } 또는 시간 초과면 null */
 async function waitForResult(tabId, before, job) {
   const base = readTiles(before.tiles, seen);
-  let startedAt = Date.now(), revealed = false;
+  let startedAt = Date.now(), revealed = false, entered = false, askedAt = 0;
   let changedAt = startedAt, lastState = '', images = [], texts = [];
   while (Date.now() - startedAt < settings.timeout * 1000) {
     if (stopRequested) throw new Halt('정지했습니다. 진행 중이던 작업은 Flow에서 결과를 확인해 주세요.');
@@ -134,11 +135,25 @@ async function waitForResult(tabId, before, job) {
     if (reason === 'blocked') throwBlocked();
 
     const pending = !now.lost && now.pending > base.pending;
-    // 생성이 시작된 흔적 없이 프롬프트가 입력창에 그대로면 전송되지 않은 것이다.
+    // Flow는 생성한 뒤에도 프롬프트를 남겨 둘 수 있어, 맨 앞 타일까지 그대로일 때만 전송되지 않은 것으로 본다.
+    const unsent = !images.length && !pending && !reason && s.front === before.front && s.draft === job.prompt.replace(/\s+/g, ' ');
     const waited = (Date.now() - startedAt) / 1000;
-    if (waited > Math.min(60, settings.timeout / 4) && !images.length && !pending && !reason && s.draft === job.prompt.replace(/\s+/g, ' ')) {
-      throw new Halt('생성 버튼을 눌렀지만 Flow에 전송되지 않았습니다. Flow 화면 캡처와 진단 정보를 보내주세요.');
+    if (unsent && !entered && waited > 8) {
+      entered = true;
+      await call(tabId, 'pressEnter', { selectors });
+      continue;
     }
+    if (unsent && entered && waited > 16) {
+      if (!askedAt) {
+        askedAt = Date.now();
+        chrome.notifications.create('manual', { type: 'basic', iconUrl: 'icon128.png', title: 'Burst Flow', message: `${job.order}번: Flow의 → 버튼을 눌러 주세요.` });
+      }
+      if (Date.now() - askedAt > MANUAL_WAIT * 1000) throw new Halt('자동 전송이 되지 않았고, → 버튼도 눌리지 않아 멈췄습니다.');
+      startedAt = Date.now() - 17000; // 누를 때까지 제한 시간을 세지 않는다
+      setStatus(`${job.order}번: 자동 전송이 안 됩니다. Flow의 → 버튼을 직접 눌러 주세요.`);
+      continue;
+    }
+    if (askedAt) chrome.notifications.clear('manual');
     const state = `${images.map((i) => i.keys[0])}/${now.pending}/${problems.length}`;
     if (state !== lastState) { lastState = state; changedAt = Date.now(); }
     const quiet = Date.now() - changedAt;

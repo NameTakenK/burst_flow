@@ -77,11 +77,29 @@
     for (const v of document.querySelectorAll('cdk-virtual-scroll-viewport')) if (v.scrollTop) v.scrollTop = 0;
   }
 
+  /** 목록 맨 앞 타일의 표시. 생성이 시작되면 새 타일이 앞에 끼어들어 값이 바뀐다. */
+  function front() {
+    const first = [...document.querySelectorAll('flow-grid-tile-container')].filter(visible)
+      .map((el) => ({ el, box: el.getBoundingClientRect() }))
+      .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left)[0]?.el;
+    const img = first?.querySelector('img');
+    return img ? imageKeys(img)[0] : first?.querySelector('*')?.localName ?? '';
+  }
+
+  function pressEnter({ selectors }) {
+    const editor = findEditor(selectors.editor);
+    editor.focus();
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      editor.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+  }
+
   function snapshot({ top, selectors = {} } = {}) {
     if (top) scrollToTop();
     const editor = findEditor(selectors.editor);
     return {
       draft: editor ? norm(textOf(editor)) : '',
+      front: front(),
       tiles: tiles(),
       notices: query('mat-snack-bar-container, [role="alert"]').map((e) => norm(e.innerText)).filter(Boolean),
       blocked: (document.body.innerText.match(BLOCKED) ?? []).length,
@@ -363,7 +381,7 @@
     };
   }
 
-  const handlers = { check, snapshot, submit, pick, diagnose, readOptions, applySettings };
+  const handlers = { check, snapshot, submit, pressEnter, pick, diagnose, readOptions, applySettings };
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (!Object.hasOwn(handlers, msg?.burst)) return;
     (async () => handlers[msg.burst](msg))().then((value) => reply({ value }), (e) => reply({ error: e.message }));
