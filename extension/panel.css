@@ -10,6 +10,7 @@ details { border: 1px solid #8884; border-radius: 6px; padding: 6px 10px; margin
 summary { cursor: pointer; }
 details label { display: flex; justify-content: space-between; margin: 4px 0; }
 input[type=number] { width: 56px; font: inherit; }
+select { font: inherit; max-width: 190px; }
 .hint { opacity: .7; }
 #errors { color: #d33; white-space: pre-line; margin: 0; }
 #status { font-weight: 600; margin: 4px 0; }

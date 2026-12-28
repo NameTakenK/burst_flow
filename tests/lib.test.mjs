@@ -43,3 +43,29 @@ test('간격: 범위, 긴 휴식, 실패 시 증가', () => {
   assert.deepEqual(L.nextWait(s, { ...p, sinceBreak: 3 }, () => 0), { seconds: 300, isBreak: true });
   assert.equal(L.nextWait(s, { ...p, failures: 2 }, () => 0).seconds, 40);
 });
+test('새 이미지 판별: 스크롤로 나타난 예전 이미지는 제외', () => {
+  const im = (...keys) => ({ type: 'image', keys });
+  const seen = new Set(['a', 'b']);
+  const names = (r) => r.fresh.map((t) => t.keys[0]);
+  assert.deepEqual(names(L.readTiles([im('new'), im('a'), im('b'), im('older')], seen)), ['new']);
+  assert.equal(L.readTiles([im('x'), im('y')], seen).lost, true);
+  assert.deepEqual(L.readTiles([im('n')], new Set()), { lost: false, fresh: [im('n')], errors: [], pending: 0, videos: 0 });
+  // 나중에 식별자가 붙어도 주소로 알아본다
+  assert.deepEqual(names(L.readTiles([im('id', 'a')], seen)), []);
+  const r = L.readTiles([{ type: 'pending' }, { type: 'error', text: 'e' }, im('a'), { type: 'error', text: 'old' }], seen);
+  assert.deepEqual([r.pending, r.errors], [1, ['e']]);
+});
+test('안내 문구 분류와 새 문구 비교', () => {
+  assert.equal(L.classify(['x', 'We noticed some unusual activity']), 'blocked');
+  assert.equal(L.classify(["You're requesting generations too quickly"]), 'busy');
+  assert.equal(L.classify(["You've reached your daily limit"]), 'quota');
+  assert.equal(L.classify(['Sorry, this image failed to generate.']), 'failed');
+  assert.deepEqual(L.added(['e'], ['e', 'e', 'f']), ['e', 'f']);
+});
+test('하루 한도와 경고 후 잠금', () => {
+  assert.equal(L.quotaFor('pro', { model: 'Nano Banana 3', resolution: '2K' }), 75);
+  assert.equal(L.quotaFor('', { model: 'Nano Banana 3', resolution: '2K' }), Infinity);
+  assert.equal(L.quotaFor('pro', { model: 'Nano Banana 2.1', resolution: '' }), Infinity);
+  assert.equal(L.cooldownMs(0, 1e12), 30 * 60e3);
+  assert.equal(L.cooldownMs(1e12 - 3600e3, 1e12), 24 * 3600e3);
+});

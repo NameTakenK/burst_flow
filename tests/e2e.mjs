@@ -1,5 +1,5 @@
 // 모의 Flow 페이지에서 확장 전체 흐름을 시험한다. 실제 Flow에는 접속하지 않는다.
-// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video]
+// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved]
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,20 +21,47 @@ mkdirSync(`${dir}/profile/Default`, { recursive: true });
 writeFileSync(`${dir}/profile/Default/Preferences`, JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false } }));
 let breakDownloads = scenario === 'multi';
 
-const page = `<!doctype html><meta charset=utf-8><body><flow-project-page>
-<div id=grid><flow-image-tile><img data-media-id=old src="https://lh3.googleusercontent.com/asb/old=s512-rw"></flow-image-tile></div>
+const page = `<!doctype html><meta charset=utf-8><style>cdk-virtual-scroll-viewport{display:block;height:300px;overflow:auto;position:relative}
+flow-grid-tile-container{position:absolute;left:0;width:200px;height:140px}flow-image-tile,flow-error-tile,flow-pending-tile,flow-video-tile{display:block}img{width:200px;height:130px}
+.cdk-overlay-backdrop{position:fixed;inset:0}.cdk-overlay-pane{position:fixed;top:0;right:0;background:#eee}</style><body><flow-project-page>
+<cdk-virtual-scroll-viewport><div id=grid></div></cdk-virtual-scroll-viewport>
 <flow-prompt-box><flow-rich-text-editor><div class=ProseMirror role=textbox contenteditable=true style="min-height:30px;border:1px solid"><p><br></p></div></flow-rich-text-editor>
-<button><mat-icon>add</mat-icon></button><button id=go disabled><mat-icon>arrow_forward</mat-icon></button></flow-prompt-box></flow-project-page>
+<button class=settings-trigger-button id=trig></button><button><mat-icon>add</mat-icon></button><button id=go disabled><mat-icon>arrow_forward</mat-icon></button></flow-prompt-box></flow-project-page><div class=cdk-overlay-container id=ov></div>
 <script>
-const ed=document.querySelector('.ProseMirror'),go=document.querySelector('#go');window.sent=[];
+const $=s=>document.querySelector(s),ed=$('.ProseMirror'),go=$('#go'),vp=$('cdk-virtual-scroll-viewport');window.sent=[];
+// 화면 근처의 타일만 DOM에 둔다 (Angular CDK 가상 스크롤과 같은 동작)
+window.items=[...Array(12)].map((_,i)=>({id:'old'+i}));
+const img=id=>'<img data-media-id='+id+' src="https://lh3.googleusercontent.com/asb/'+id+'=s512-rw">';
+window.draw=()=>{const a=Math.floor(vp.scrollTop/140);grid.style.height=items.length*140+'px';
+ grid.innerHTML=items.map((t,i)=>i<a||i>a+2?'':'<flow-grid-tile-container style="top:'+i*140+'px">'+(t.id?'<flow-image-tile>'+img(t.id)+'</flow-image-tile>':t.html)+'</flow-grid-tile-container>').join('')};
+vp.onscroll=draw;draw();
+// 설정 창
+window.st={mode:'videocam',model:'Nano Banana 2 Lite',res:'1K',ratio:'16:9',n:'x2'};
+const MODELS=['Nano Banana 2 Lite','Nano Banana 2.1','Nano Banana 3'],RATIOS=['16:9','1:1','9:16'];
+const radio=(k,v,t)=>'<mat-button-toggle><button role=radio aria-checked='+(st[k]===v)+' onclick="st.'+k+"='"+v+"'"+';ui()">'+(t||v)+'</button></mat-button-toggle>';
+let shown=false,menu=null;
+window.pick=(k,v)=>{st[k]=v;menu=null;ui()};
+window.ui=()=>{trig.innerHTML=st.mode==='image'?'🍌 '+st.model+' <mat-icon>crop_16_9</mat-icon> '+st.n:'동영상 · 720p · 8초 '+st.n;
+ let h='';if(shown){h='<div class=cdk-overlay-backdrop onclick="shown=false;ui()"></div><div class=cdk-overlay-pane><flow-prompt-box-settings style="display:block">'
+ +radio('mode','image','<mat-icon>image</mat-icon>이미지')+radio('mode','videocam','<mat-icon>videocam</mat-icon>동영상')
+ +'<button aria-haspopup=menu aria-label="모델 계열 선택" onclick="menu=\\'model\\';ui()"><span>🍌</span> <span>'+st.model+'</span><mat-icon>arrow_drop_down</mat-icon></button>'
+ +(st.model==='Nano Banana 3'?radio('res','1K','1k')+radio('res','2K','2k'):'')
+ +'<button aria-haspopup=menu class=aspect-ratio-menu-trigger onclick="menu=\\'ratio\\';ui()"><mat-icon>crop</mat-icon>'+st.ratio+'</button>'
+ +['x1','x2','x3','x4'].map(v=>radio('n',v)).join('')+'</flow-prompt-box-settings></div>';}
+ if(menu)h+='<div class=cdk-overlay-backdrop onclick="menu=null;ui()"></div><div class=cdk-overlay-pane>'+(menu==='model'?MODELS:RATIOS).map(v=>'<button role='+(menu==='model'?'menuitem':'menuitemradio')+' onclick="pick(\\''+menu+'\\',\\''+v+'\\')"><span>🍌 '+v+'</span><span>설명 문구</span></button>').join('')+'</div>';
+ ov.innerHTML=h};
+trig.onclick=()=>{shown=true;ui()};ui();
 ed.addEventListener('input',()=>setTimeout(()=>go.disabled=!ed.innerText.trim(),100));
-go.onclick=()=>{const p=ed.innerText.trim();sent.push(p);ed.innerHTML='<p><br></p>';go.disabled=true;
- const t=document.createElement(p.includes('VIDEO')?'flow-video-tile':'flow-image-tile');t.innerHTML='<flow-pending-tile>30%</flow-pending-tile>';grid.prepend(t);
- if(p.includes('HANG'))return;
- setTimeout(()=>{if(p.includes('BLOCK'))t.textContent='We noticed some unusual activity';
- else if(p.includes('REJECT'))t.textContent='Generation failed';
- else{const id='m'+sent.length;t.innerHTML='<img data-media-id='+id+' src="https://lh3.googleusercontent.com/asb/'+id+'=s512-rw">';
- if(p.includes('TWO'))setTimeout(()=>grid.insertAdjacentHTML('afterbegin','<flow-image-tile><img data-media-id=second src="https://lh3.googleusercontent.com/asb/second=s512-rw"></flow-image-tile>'),2500);}},1500)};
+const put=(t)=>{items.unshift(t);draw()};
+go.onclick=()=>{const p=ed.innerText.trim();sent.push(p+'|'+[st.mode,st.model,st.res,st.ratio,st.n].join());ed.innerHTML='<p><br></p>';go.disabled=true;
+ if(p.includes('BUSY')){const e=document.createElement('mat-snack-bar-container');e.textContent="You're requesting generations too quickly";document.body.append(e);setTimeout(()=>e.remove(),3000);return}
+ const t={html:p.includes('VIDEO')?'<flow-video-tile>30%</flow-video-tile>':'<flow-image-tile><flow-pending-tile>30%</flow-pending-tile></flow-image-tile>'};put(t);
+ if(p.includes('SCROLL'))setTimeout(()=>{vp.scrollTop=1000},700);
+ if(/HANG|VIDEO/.test(p))return;const n=sent.length;
+ const err=m=>{t.html='<flow-error-tile><div class=error-message-text>'+m+'</div><button>Retry</button></flow-error-tile>';draw()};
+ setTimeout(()=>{if(p.includes('BLOCK'))err('We noticed some unusual activity');
+ else if(p.includes('REJECT'))err('죄송합니다. 알 수 없는 문구');
+ else{t.id='m'+n;draw();if(p.includes('TWO'))setTimeout(()=>put({id:'second'}),2500);}},p.includes('SCROLL')?5000:1500)};
 </script>`;
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const server = https.createServer({ key: readFileSync(`${dir}/k`), cert: readFileSync(`${dir}/c`) }, (q, r) => {
@@ -67,19 +94,42 @@ try {
   panel.on('dialog', (d) => d.accept());
   await panel.goto(`chrome-extension://${sw.url().split('/')[2]}/panel.html`);
   // 화면에서는 20초 미만으로 못 내리지만 시험에서는 직접 줄인다.
-  await panel.evaluate((perPrompt) => chrome.storage.local.set({ settings: { gapMin: 1, gapMax: 1, timeout: 8, breakMin: 0.02, breakMax: 0.02, everyMin: 2, everyMax: 2, perPrompt } }), scenario === 'multi' ? 2 : 1);
+  await panel.evaluate((extra) => chrome.storage.local.set({ settings: { gapMin: 1, gapMax: 1, timeout: 8, breakMin: 0.02, breakMax: 0.02, everyMin: 2, everyMax: 2, ...extra } }), {
+    normal: { perPrompt: 1, model: 'Nano Banana 3', resolution: '2K', aspect: '1:1' },
+    multi: { perPrompt: 2 },
+    video: { apply: false },
+    scroll: { timeout: 25 },
+    busy: { timeout: 45 },
+    quota: { perPrompt: 1, model: 'Nano Banana 3', resolution: '2K', plan: 'pro' },
+  }[scenario] ?? {});
+  if (scenario === 'quota') await panel.evaluate(() => chrome.storage.local.set({ daily: { date: new Date().toLocaleDateString('sv'), count: 75, images: { 'Nano Banana 3|2K': 75 } } }));
+  if (scenario === 'video') await flow.evaluate(() => { st.mode = 'videocam'; ui(); });
   await panel.reload();
-  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO' }[scenario];
+  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok' }[scenario];
   const list = scenario === 'normal'
     ? '순서,프롬프트,폴더,파일명\n2,REJECT this,과일,bad\n1,"red apple, soft light",과일/빨강,사과\n3,banana,,바나나'
-    : scenario === 'multi' ? '1,TWO cats,f,cat' : `1,${word} one,f,a\n2,never sent,f,b`;
+    : scenario === 'multi' ? '1,TWO cats,f,cat'
+    : scenario === 'scroll' ? '1,SCROLL one,f,a\n2,plain,f,b' : `1,${word} one,f,a\n2,never sent,f,b`;
   await panel.fill('#text', list);
   await panel.click('#load');
   const runOnce = async () => {
     await panel.click('#start');
     await panel.waitForFunction(() => document.querySelector('#stop').disabled, null, { timeout: 50000 });
   };
+  if (scenario === 'normal') {
+    await panel.click('#readOptions');
+    await panel.waitForFunction(() => document.querySelector('#flowNote').textContent.includes('읽었습니다'));
+    assert.deepEqual(await panel.evaluate(() => ['model', 'aspect'].map((id) => [...document.getElementById(id).options].map((o) => o.value).sort())),
+      [['', 'Nano Banana 2 Lite', 'Nano Banana 2.1', 'Nano Banana 3'], ['', '16:9', '1:1', '9:16']]);
+  }
+  if (scenario === 'busy') { // 10분 휴식에 들어가는지만 보고 정지한다
+    panel.waitForFunction(() => document.querySelector('#status').textContent.startsWith('긴 휴식'), null, { timeout: 48000 }).then(() => panel.click('#stop'));
+  }
+  if (scenario === 'moved') { // 첫 작업이 끝나면 다른 프로젝트로 이동
+    panel.waitForFunction(() => document.querySelector('td.done'), null, { timeout: 40000 }).then(() => flow.evaluate(() => history.pushState(0, '', '/project/other')));
+  }
   await runOnce();
+  if (scenario === 'blocked') await runOnce(); // 잠금 때문에 아무것도 보내지 않아야 한다
   if (scenario === 'multi') {
     assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get()).jobs[0].status), 'unsaved');
     breakDownloads = false;
@@ -100,7 +150,8 @@ try {
   console.log(scenario, JSON.stringify(result, null, 1));
   assert.deepEqual(errors, []);
   if (scenario === 'normal') {
-    assert.deepEqual(sent, ['red apple, soft light', 'REJECT this', 'banana']);
+    assert.deepEqual(sent, ['red apple, soft light', 'REJECT this', 'banana'].map((t) => `${t}|image,Nano Banana 3,2K,1:1,x1`));
+    assert.deepEqual(daily.images, { 'Nano Banana 3|2K': 2 });
     assert.deepEqual(jobs.map((j) => j.status), ['done', 'failed', 'done']);
     assert.deepEqual(files, { '과일/빨강/사과.png': 'm1', '바나나.png': 'm3' });
     assert.equal(daily.count, 3);
@@ -108,11 +159,23 @@ try {
   } else if (scenario === 'multi') {
     assert.equal(sent.length, 1);
     assert.equal(jobs[0].status, 'done');
-    assert.deepEqual(files, { 'f/cat_1.png': 'm1', 'f/cat_2.png': 'second' });
+    assert.deepEqual(files, { 'f/cat_1.png': 'second', 'f/cat_2.png': 'm1' });
+  } else if (scenario === 'scroll') {
+    assert.deepEqual(files, { 'f/a.png': 'm1', 'f/b.png': 'm2' });
+  } else if (scenario === 'busy') {
+    assert.equal(sent.length, 1);
+    assert.deepEqual(jobs.map((j) => j.status), ['pending', 'pending']);
+  } else if (scenario === 'quota') {
+    assert.equal(sent.length, 0);
+    assert.match(status, /75장/);
+  } else if (scenario === 'moved') {
+    assert.equal(sent.length, 1);
+    assert.deepEqual(jobs.map((j) => j.status), ['done', 'pending']);
+    assert.match(status, /다른 프로젝트/);
   } else {
     assert.equal(sent.length, 1);
     assert.deepEqual(jobs.map((j) => j.status), ['check', 'pending']);
-    assert.match(status, { blocked: /비정상/, timeout: /찾지 못해/, video: /동영상/ }[scenario]);
+    assert.match(status, { blocked: /쉬는 중/, timeout: /찾지 못해/, video: /동영상/ }[scenario]);
     assert.deepEqual(files, {});
   }
   failed = false;

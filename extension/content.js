@@ -1,7 +1,7 @@
 // Flow 페이지 안에서 화면을 읽고 조작한다. 반복·대기·저장 판단은 panel.js가 한다.
 // Flow 화면이 바뀌면 이 파일의 선택자를 고치면 된다.
 (() => {
-  if (globalThis.__burstFlow) return;
+  if (globalThis.__burstFlow && chrome.runtime?.id) return;
   globalThis.__burstFlow = true;
 
   const EDITORS = [
@@ -12,13 +12,18 @@
   ];
   const SUBMIT_ICONS = ['arrow_forward', 'arrow_upward', 'send'];
   const AGENT_ON = 'button.agent-mode-chip[aria-pressed="true"], flow-agent-mode-switch button[aria-pressed="true"]';
-  const ALERTS = {
-    blocked: /unusual activity|비정상적인 활동|비정상적인 트래픽|unusual traffic/gi,
-    quota: /reached (your|the) (daily |usage |generation )?limit|daily limit|quota exceeded|not enough credits|out of credits|한도에 도달|한도를 초과|크레딧이 부족/gi,
-    failed: /generation failed|failed to generate|something went wrong|couldn.t generate|violat\w+ (our|the) polic|might violate|생성하지 못했|생성할 수 없|생성에 실패|정책을 위반|정책에 위배|문제가 발생/gi,
-  };
+  const TRIGGER = 'button.settings-trigger-button';
+  const PANE = 'flow-prompt-box-settings';
+  const BLOCKED = /unusual activity|unusual traffic|비정상적인 활동|비정상 활동/gi;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (fn, ms = 4000) => {
+    for (const end = Date.now() + ms; ;) {
+      const v = fn();
+      if (v || Date.now() > end) return v;
+      await sleep(100);
+    }
+  };
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -45,36 +50,169 @@
   }
   const isDisabled = (b) => b.disabled || b.getAttribute('aria-disabled') === 'true';
 
-  function imageKey(img) {
-    if (img.dataset.mediaId) return img.dataset.mediaId;
+  function imageKeys(img) {
     const u = new URL(img.currentSrc || img.src, location.href);
-    return u.searchParams.get('name') || u.origin + u.pathname.replace(/=[^/=]*$/, '');
+    const keys = [u.searchParams.get('name') || u.origin + u.pathname.replace(/=[^/=]*$/, '')];
+    if (img.dataset.mediaId) keys.unshift(img.dataset.mediaId);
+    return keys;
   }
 
-  function images() {
-    let list = [...document.querySelectorAll('flow-image-tile img, img[data-media-id]')];
-    if (!list.length) list = [...document.querySelectorAll('img[src*="getMediaUrlRedirect"], img[src*="/asb/"]')];
-    const out = new Map();
-    for (const img of list) {
-      if (img.closest('flow-video-tile, flow-rich-text-editor, flow-prompt-box')) continue;
-      const src = img.currentSrc || img.src;
-      if (/^https:/.test(src)) out.set(imageKey(img), src);
+  const TILES = 'flow-image-tile img, img[data-media-id], flow-error-tile, flow-pending-tile, flow-video-tile';
+
+  /** 화면에 있는 타일을 보이는 순서(위→아래, 왼쪽→오른쪽)로 돌려준다. */
+  function tiles() {
+    const out = [];
+    for (const el of document.querySelectorAll(TILES)) {
+      if (el.parentElement.closest('flow-video-tile, flow-prompt-box')) continue;
+      const box = (el.closest('flow-grid-tile-container, flow-image-tile') ?? el).getBoundingClientRect();
+      const at = { top: Math.round(box.top), left: Math.round(box.left) };
+      if (el.localName !== 'img') out.push({ ...at, type: el.localName.split('-')[1], text: norm((el.querySelector('.error-message-text') ?? el).textContent).slice(0, 200) });
+      else if (/^https:/.test(el.currentSrc || el.src)) out.push({ ...at, type: 'image', keys: imageKeys(el), src: el.currentSrc || el.src });
     }
-    return [...out].map(([key, src]) => ({ key, src }));
+    return out.sort((a, b) => a.top - b.top || a.left - b.left);
   }
 
-  function snapshot() {
-    const text = document.body.innerText;
-    const alerts = {};
-    for (const [k, re] of Object.entries(ALERTS)) alerts[k] = (text.match(re) ?? []).length;
+  // 최신 이미지는 목록 맨 위에 있고, 화면 밖 타일은 페이지에서 제거된다.
+  function scrollToTop() {
+    for (const v of document.querySelectorAll('cdk-virtual-scroll-viewport')) if (v.scrollTop) v.scrollTop = 0;
+  }
+
+  function snapshot({ top } = {}) {
+    if (top) scrollToTop();
     return {
-      images: images(),
-      alerts,
-      pending: document.querySelectorAll('flow-pending-tile').length,
-      videos: document.querySelectorAll('flow-video-tile').length,
+      tiles: tiles(),
+      notices: query('mat-snack-bar-container, [role="alert"]').map((e) => norm(e.innerText)).filter(Boolean),
+      blocked: (document.body.innerText.match(BLOCKED) ?? []).length,
       captcha: query('iframe[src*="recaptcha"][src*="bframe"]').some((f) => f.getBoundingClientRect().height > 100),
-      hidden: document.hidden,
+      project: location.pathname.match(/\/project\/([^/]+)/)?.[1] ?? null,
     };
+  }
+
+  // ---------- 생성 설정 창 ----------
+  const trigger = () => query(TRIGGER)[0];
+  const pane = () => query(PANE)[0];
+  const summary = () => (trigger() ? norm(trigger().innerText) : '');
+  const inPane = (sel) => [...(pane()?.querySelectorAll(sel) ?? [])].filter(visible);
+
+  /** 아이콘과 이모지, 설명 문구를 뺀 이름 */
+  function label(el) {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const n = walk.currentNode;
+      const text = norm(n.data).replace(/^[^\p{L}\p{N}]+/u, '');
+      if (text && !n.parentElement.closest('mat-icon, i')) return text;
+    }
+    return '';
+  }
+  const ratioOf = (el) => el?.textContent.match(/\d+:\d+/)?.[0] ?? '';
+  const icons = (el) => [...el.querySelectorAll('mat-icon, i')].map((i) => i.textContent.trim());
+  const radios = (test) => inPane('[role="radio"]').filter(test);
+  const isOn = (el) => el?.getAttribute('aria-checked') === 'true';
+
+  const RESOLUTION = (el) => /^\dk$/i.test(label(el));
+  const COUNT = (el) => /^(x[1-4]|[1-4]x)$/i.test(label(el));
+  const aspectButton = () => inPane('button.aspect-ratio-menu-trigger')[0];
+  // 이름표는 언어마다 달라서 메뉴를 여는 버튼이라는 구조로 찾는다.
+  const modelButton = () => inPane('button[aria-haspopup="menu"]').find((b) => b !== aspectButton() && !ratioOf(b));
+  const menuItems = () => query('[role="menuitem"], [role="menuitemradio"]');
+
+  async function openPane() {
+    if (pane()) return;
+    if (!trigger()) throw new Error('Flow의 생성 설정 버튼을 찾지 못했습니다.');
+    trigger().click();
+    if (!(await waitFor(pane))) throw new Error('Flow의 생성 설정 창이 열리지 않았습니다.');
+    await waitFor(() => inPane('[role="radio"]').length);
+  }
+
+  async function dismiss(gone) {
+    for (let i = 0; i < 3 && !gone(); i++) {
+      const back = [...document.querySelectorAll('.cdk-overlay-backdrop')].at(-1);
+      if (back && i < 2) back.click();
+      else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+      await waitFor(gone, 1000);
+    }
+    if (!gone()) throw new Error('Flow의 메뉴를 닫지 못했습니다.');
+  }
+  const closeMenu = () => dismiss(() => !menuItems().length);
+  const closePane = () => dismiss(() => !pane());
+
+  async function openMenu(button, what) {
+    button.click();
+    if (!(await waitFor(() => menuItems().length))) throw new Error(`Flow의 ${what} 목록이 열리지 않았습니다.`);
+    await sleep(200);
+    return menuItems();
+  }
+
+  async function chooseRadio(test, matches, what) {
+    if (isOn(radios(test).find(matches))) return;
+    const target = radios(test).find(matches);
+    if (!target) throw new Error(`Flow 설정에서 ${what}을(를) 찾지 못했습니다.`);
+    target.click();
+    if (!(await waitFor(() => isOn(radios(test).find(matches))))) throw new Error(`Flow 설정이 ${what}(으)로 바뀌지 않았습니다.`);
+  }
+
+  async function chooseMenu(button, read, value, what) {
+    if (!button()) throw new Error(`Flow 설정에서 ${what} 메뉴를 찾지 못했습니다.`);
+    if (read(button()) === value) return;
+    const found = (await openMenu(button(), what)).filter((i) => read(i) === value);
+    if (found.length !== 1) { await closeMenu(); throw new Error(`Flow의 ${what} 목록에 "${value}"이(가) 없습니다. 목록을 다시 읽어 주세요.`); }
+    found[0].click();
+    await waitFor(() => !menuItems().length, 1500);
+    if (menuItems().length) await closeMenu();
+    if (!(await waitFor(() => button() && read(button()) === value))) throw new Error(`Flow의 ${what}이(가) "${value}"(으)로 바뀌지 않았습니다.`);
+  }
+
+  async function imageMode() {
+    const mode = (name) => (el) => icons(el).includes(name);
+    if (radios(mode('image')).length && radios(mode('videocam')).length) return chooseRadio(mode('image'), () => true, '이미지 모드');
+    // 모드 선택이 없는 화면이면 요약 문구에 영상 길이나 해상도(720p, 8초)가 없는지 본다.
+    if (icons(trigger()).includes('videocam') || /\d+p\b|\b\d+\s*(s|초)(\s|$)/.test(summary())) throw new Error('Flow가 동영상 모드입니다. 이미지 모드로 바꿔 주세요.');
+  }
+
+  const current = () => ({
+    model: modelButton() ? label(modelButton()) : '',
+    resolution: label(radios(RESOLUTION).find(isOn) ?? document.createElement('i')).toUpperCase(),
+    aspect: ratioOf(aspectButton() ?? radios(ratioOf).find(isOn)),
+    count: Number(label(radios(COUNT).find(isOn) ?? document.createElement('i')).replace(/\D/g, '')),
+  });
+
+  /** 계정에서 실제로 고를 수 있는 모델과 비율을 읽는다. 생성하지 않는다. */
+  async function readOptions() {
+    await openPane();
+    try {
+      await imageMode();
+      const models = modelButton() ? (await openMenu(modelButton(), '모델')).map(label).filter(Boolean) : [];
+      if (models.length) await closeMenu();
+      let aspects = radios(ratioOf).map(ratioOf);
+      if (aspectButton()) { aspects = (await openMenu(aspectButton(), '비율')).map(ratioOf).filter(Boolean); await closeMenu(); }
+      return { models: [...new Set(models)], aspects: [...new Set(aspects)], current: current() };
+    } finally { await closePane(); }
+  }
+
+  /** 빈 값은 Flow의 현재 설정을 그대로 둔다. 바꾼 뒤 다시 읽어 확인한다. */
+  async function applySettings({ want }) {
+    await openPane();
+    try {
+      await imageMode();
+      if (want.model) await chooseMenu(modelButton, label, want.model, '모델');
+      // 화질 선택은 일부 모델에만 있고, 모델을 바꾼 뒤에 나타난다.
+      if (want.resolution) {
+        const shown = await waitFor(() => radios(RESOLUTION).length, 1000);
+        if (shown) await chooseRadio(RESOLUTION, (r) => label(r).toUpperCase() === want.resolution, want.resolution);
+        else if (want.resolution !== '1K') throw new Error(`이 모델에는 ${want.resolution} 선택이 없습니다.`);
+      }
+      if (want.aspect) {
+        if (aspectButton()) await chooseMenu(aspectButton, ratioOf, want.aspect, '비율');
+        else await chooseRadio(ratioOf, (r) => ratioOf(r) === want.aspect, want.aspect);
+      }
+      await chooseRadio(COUNT, (r) => Number(label(r).replace(/\D/g, '')) === want.count, `${want.count}장`);
+      const now = current();
+      for (const k of ['model', 'aspect', 'count']) {
+        if (want[k] && now[k] !== want[k]) throw new Error('Flow 설정이 선택한 값과 다릅니다. 다시 시작해 주세요.');
+      }
+      await closePane();
+      return { ...now, summary: summary() };
+    } finally { if (pane()) await closePane(); }
   }
 
   function check({ selectors }) {
@@ -82,7 +220,7 @@
     const submit = findSubmit(editor, selectors.submit);
     return {
       editor: !!editor, submit: !!submit, draft: editor ? norm(textOf(editor)) : '',
-      agent: query(AGENT_ON).length > 0, path: location.pathname, ...snapshot(),
+      agent: query(AGENT_ON).length > 0, summary: summary(), ...snapshot(),
     };
   }
 
@@ -116,6 +254,8 @@
     if (norm(textOf(findEditor(selectors.editor))) !== norm(prompt)) throw new Error('프롬프트가 입력창에 그대로 들어가지 않았습니다.');
     if (!button) throw new Error('생성 버튼을 찾지 못했습니다.');
     if (isDisabled(button)) throw new Error('생성 버튼이 비활성 상태입니다.');
+    scrollToTop();
+    await sleep(300);
     const before = snapshot();
     button.click();
     return before;
@@ -167,6 +307,7 @@
       host: location.host,
       editorChain: chain,
       submitFound: !!findSubmit(editor, selectors.submit),
+      settings: { trigger: !!trigger(), summary: summary(), open: !!pane() },
       icons: count(query('button').flatMap((b) => [...b.querySelectorAll('mat-icon, i')].map((i) => i.textContent.trim().slice(0, 30)))),
       flowTags: count([...document.querySelectorAll('*')].map((e) => e.localName).filter((t) => t.startsWith('flow-'))),
       images: count([...document.images].map((i) => {
@@ -175,7 +316,7 @@
     };
   }
 
-  const handlers = { check, snapshot, submit, pick, diagnose };
+  const handlers = { check, snapshot, submit, pick, diagnose, readOptions, applySettings };
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (!Object.hasOwn(handlers, msg?.burst)) return;
     (async () => handlers[msg.burst](msg))().then((value) => reply({ value }), (e) => reply({ error: e.message }));

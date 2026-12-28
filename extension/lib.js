@@ -141,3 +141,50 @@ export function estimateSeconds(n, s) {
   const breaks = Math.floor((n - 1) / ((s.everyMin + s.everyMax) / 2));
   return n * 30 + (n - 1 - breaks) * (s.gapMin + s.gapMax) / 2 + breaks * (s.breakMin + s.breakMax) * 30;
 }
+
+/**
+ * 화면의 타일(위치순, Flow는 최신이 맨 앞)에서 이번에 생긴 것만 고른다.
+ * 이미 본 이미지보다 앞에 있는 타일만 인정하므로, 스크롤로 나타난 예전 이미지는 섞이지 않는다.
+ * 본 적 있는 이미지가 하나도 안 보이면(lost) 화면이 맨 위가 아니라는 뜻이라 판단을 미룬다.
+ */
+export function readTiles(tiles, seen) {
+  const isSeen = (t) => t.type === 'image' && t.keys.some((k) => seen.has(k));
+  const edge = tiles.findIndex(isSeen);
+  const front = edge < 0 ? tiles : tiles.slice(0, edge);
+  const of = (type) => front.filter((t) => t.type === type);
+  return {
+    lost: seen.size > 0 && edge < 0,
+    fresh: of('image'),
+    errors: of('error').map((t) => t.text),
+    pending: of('pending').length,
+    videos: of('video').length,
+  };
+}
+
+const NOTICES = [
+  ['blocked', /unusual activity|unusual traffic|비정상적인|비정상 활동/i],
+  ['busy', /too quickly|too many requests|너무 빠르|너무 빨리|요청이 너무 많/i],
+  ['quota', /reached (your|the) .*limit|daily limit|quota|(not enough|out of) credits|한도에 도달|한도를 초과|크레딧이 부족/i],
+];
+/** 새로 나타난 안내 문구의 종류. 모르는 문구는 failed로 본다. */
+export function classify(texts) {
+  for (const [kind, re] of NOTICES) if (texts.some((t) => re.test(t))) return kind;
+  return 'failed';
+}
+
+/** before에 없던 문구만 남긴다 (같은 문구가 여러 번 있으면 개수로 비교). */
+export function added(before, now) {
+  const rest = [...before];
+  return now.filter((t) => { const i = rest.indexOf(t); if (i >= 0) rest.splice(i, 1); return i < 0; });
+}
+
+// Flow 도움말 기준 하루 이미지 한도. 바뀔 수 있으며, 표에 없는 조합은 제한하지 않는다.
+const QUOTA = {
+  pro: { 'Nano Banana 3|1K': 150, 'Nano Banana 3|2K': 75 },
+  ultra: { 'Nano Banana 3|1K': 600, 'Nano Banana 3|2K': 300 },
+};
+export const quotaKey = ({ model, resolution }) => `${model}|${resolution}`;
+export const quotaFor = (plan, applied) => QUOTA[plan]?.[quotaKey(applied)] ?? Infinity;
+
+/** 경고 후 재시작을 막을 시간(ms). 하루 안에 다시 경고를 받으면 24시간. */
+export const cooldownMs = (lastBlockedAt, now) => (lastBlockedAt && now - lastBlockedAt < 864e5 ? 864e5 : 18e5);
