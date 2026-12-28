@@ -90,7 +90,16 @@
   }
 
   // ---------- 생성 설정 창 ----------
-  const trigger = () => query(TRIGGER)[0];
+  // 클래스 이름이 다르면 입력창 근처에서 비율 아이콘(crop_…)이나 장수(x1~x4)가 적힌 버튼을 찾는다.
+  function trigger() {
+    const found = query(TRIGGER)[0];
+    if (found) return found;
+    const looksLike = (b) => visible(b) && (icons(b).some((i) => i.startsWith('crop_')) || /(^|\s)(x[1-4]|[1-4]x)(\s|$)/.test(b.innerText));
+    for (let box = findEditor()?.parentElement, i = 0; box && i < 8; box = box.parentElement, i++) {
+      const list = [...box.querySelectorAll('button')].filter(looksLike);
+      if (list.length) return list.length === 1 ? list[0] : undefined;
+    }
+  }
   const pane = () => query(PANE)[0];
   const summary = () => (trigger() ? norm(trigger().innerText) : '');
   const inPane = (sel) => [...(pane()?.querySelectorAll(sel) ?? [])].filter(visible);
@@ -301,12 +310,22 @@
   /** 화면 구조가 바뀌었을 때 원인을 찾기 위한 정보. 프롬프트나 계정 정보는 넣지 않는다. */
   function diagnose({ selectors }) {
     const editor = findEditor(selectors.editor);
+    // 입력창 주변 버튼 (숨은 것 포함)
+    let around = editor;
+    for (let i = 0; i < 7 && around?.parentElement && around.parentElement !== document.body; i++) around = around.parentElement;
+    const composerButtons = [...(around?.querySelectorAll('button') ?? [])].slice(0, 30).map((b) => ({
+      class: String(b.className).replace(/\b(mat|mdc)-[\w-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      label: (b.getAttribute('aria-label') ?? '').slice(0, 60),
+      text: norm(b.textContent).slice(0, 60),
+      visible: visible(b),
+    }));
     const count = (list) => list.reduce((m, k) => ((m[k] = (m[k] ?? 0) + 1), m), {});
     const chain = [];
     for (let el = editor; el && chain.length < 12; el = el.parentElement) chain.push(`${el.localName}.${el.className}`.slice(0, 100));
     return {
       host: location.host,
       editorChain: chain,
+      composerButtons,
       submitFound: !!findSubmit(editor, selectors.submit),
       settings: { trigger: !!trigger(), summary: summary(), open: !!pane() },
       icons: count(query('button').flatMap((b) => [...b.querySelectorAll('mat-icon, i')].map((i) => i.textContent.trim().slice(0, 30)))),

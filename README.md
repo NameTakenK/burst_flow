@@ -146,7 +146,7 @@ node --test tests/lib.test.mjs
 node tests/e2e.mjs normal
 ```
 
-Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`.
+Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`.
 
 Bug reports and pull requests are welcome.
 
