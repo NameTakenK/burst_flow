@@ -25,7 +25,7 @@ export async function call(tabId, burst, args = {}) {
 export function assertReady(c) {
   if (!c.editor) throw new Halt('프롬프트 입력창을 찾지 못했습니다. Flow 프로젝트 안에 있는지 확인해 주세요.');
   if (!c.submit) throw new Halt('생성 버튼을 찾지 못했습니다. "연결 점검"에서 직접 지정해 주세요.');
-  if (c.agent) throw new Halt('에이전트 모드가 켜져 있습니다. Flow에서 끄고 다시 시작해 주세요.');
+  if (c.agent) throw new Halt('에이전트 모드에서 벗어나지 못했습니다. Flow에서 에이전트 패널을 닫고 에이전트를 끈 뒤 다시 시작해 주세요.');
   if (!c.project) throw new Halt('Flow 프로젝트를 열고 시작해 주세요.');
   if (c.captcha) throw new Halt('보안 확인(캡차)이 떠 있습니다. 직접 처리한 뒤 다시 시작해 주세요.');
 }

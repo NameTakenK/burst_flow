@@ -52,7 +52,7 @@ After updating the extension, reload the Flow tab.
 
 The interface is in Korean, so each label is given with its translation.
 
-1. Open a project in [Google Flow](https://flow.google.com). Turn Agent mode off and sort the media newest first.
+1. Open a project in [Google Flow](https://flow.google.com) and sort the media newest first. Burst Flow closes the agent panel and turns Agent mode off for you.
 2. Click the Burst Flow icon to open the side panel.
 3. Under **연결 점검** (Connection check), click **점검** (Check).
 4. Under **이미지 설정** (Image settings), click **Flow에서 목록 읽기** (Read options from Flow), then choose your settings.
@@ -146,7 +146,7 @@ node --test tests/lib.test.mjs
 node tests/e2e.mjs normal
 ```
 
-Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`.
+Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`, `agent`, `ignored`.
 
 Bug reports and pull requests are welcome.
 

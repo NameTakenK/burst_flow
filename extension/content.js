@@ -77,9 +77,11 @@
     for (const v of document.querySelectorAll('cdk-virtual-scroll-viewport')) if (v.scrollTop) v.scrollTop = 0;
   }
 
-  function snapshot({ top } = {}) {
+  function snapshot({ top, selectors = {} } = {}) {
     if (top) scrollToTop();
+    const editor = findEditor(selectors.editor);
     return {
+      draft: editor ? norm(textOf(editor)) : '',
       tiles: tiles(),
       notices: query('mat-snack-bar-container, [role="alert"]').map((e) => norm(e.innerText)).filter(Boolean),
       blocked: (document.body.innerText.match(BLOCKED) ?? []).length,
@@ -188,6 +190,7 @@
 
   /** 계정에서 실제로 고를 수 있는 모델과 비율을 읽는다. 생성하지 않는다. */
   async function readOptions() {
+    await leaveAgent();
     await openPane();
     try {
       await imageMode();
@@ -201,6 +204,7 @@
 
   /** 빈 값은 Flow의 현재 설정을 그대로 둔다. 바꾼 뒤 다시 읽어 확인한다. */
   async function applySettings({ want }) {
+    await leaveAgent();
     await openPane();
     try {
       await imageMode();
@@ -225,12 +229,35 @@
     } finally { if (pane()) await closePane(); }
   }
 
-  function check({ selectors }) {
+  // ---------- 에이전트 모드 ----------
+  const AGENT_BOX = 'flow-agent-panel, flow-creative-agent-prompt-box';
+  const inAgentBox = (el) => !!el?.closest(AGENT_BOX) && !trigger();
+  const PANEL_CLOSE = () => [...document.querySelectorAll('flow-agent-panel button')].find((b) => visible(b)
+    && !b.closest('flow-creative-agent-prompt-box') && icons(b).some((i) => i === 'right_panel_close' || i === 'close'));
+  const SWITCH_ON = 'flow-agent-mode-switch button[aria-pressed="true"], button.agent-mode-chip[aria-pressed="true"]';
+
+  /** 에이전트 패널을 닫고 에이전트 스위치를 꺼서 일반 생성창으로 돌아간다. */
+  async function leaveAgent() {
+    const close = PANEL_CLOSE();
+    if (close) {
+      close.click();
+      await waitFor(() => !PANEL_CLOSE());
+    }
+    // 스위치는 패널이 닫힌 뒤에야 나타난다.
+    const on = await waitFor(() => query(SWITCH_ON)[0], close ? 2000 : 0);
+    if (!on) return;
+    on.click();
+    await waitFor(() => !query(SWITCH_ON).length);
+    await waitFor(trigger, 3000);
+  }
+
+  async function check({ selectors }) {
+    await leaveAgent();
     const editor = findEditor(selectors.editor);
     const submit = findSubmit(editor, selectors.submit);
     return {
       editor: !!editor, submit: !!submit, draft: editor ? norm(textOf(editor)) : '',
-      agent: query(AGENT_ON).length > 0, summary: summary(), ...snapshot(),
+      agent: query(AGENT_ON).length > 0 || inAgentBox(editor), summary: summary(), ...snapshot(),
     };
   }
 
@@ -252,7 +279,7 @@
   async function submit({ prompt, selectors }) {
     const editor = findEditor(selectors.editor);
     if (!editor) throw new Error('프롬프트 입력창을 찾지 못했습니다.');
-    if (query(AGENT_ON).length) throw new Error('에이전트 모드가 켜져 있습니다. 끄고 다시 시작해 주세요.');
+    if (query(AGENT_ON).length || inAgentBox(editor)) throw new Error('에이전트 모드가 켜져 있습니다. 끄고 다시 시작해 주세요.');
     await setText(editor, prompt);
     let button;
     for (let i = 0; i < 25; i++) {

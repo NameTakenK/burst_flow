@@ -121,7 +121,7 @@ async function waitForResult(tabId, before, job) {
   while (Date.now() - startedAt < settings.timeout * 1000) {
     if (stopRequested) throw new Halt('정지했습니다. 진행 중이던 작업은 Flow에서 결과를 확인해 주세요.');
     await sleep(1500);
-    const s = await call(tabId, 'snapshot', { top: true });
+    const s = await call(tabId, 'snapshot', { top: true, selectors });
     assertSafe(s, before);
     const now = readTiles(s.tiles, seen);
     if (!now.lost) images = now.fresh;
@@ -134,6 +134,11 @@ async function waitForResult(tabId, before, job) {
     if (reason === 'blocked') throwBlocked();
 
     const pending = !now.lost && now.pending > base.pending;
+    // 생성이 시작된 흔적 없이 프롬프트가 입력창에 그대로면 전송되지 않은 것이다.
+    const waited = (Date.now() - startedAt) / 1000;
+    if (waited > Math.min(60, settings.timeout / 4) && !images.length && !pending && !reason && s.draft === job.prompt.replace(/\s+/g, ' ')) {
+      throw new Halt('생성 버튼을 눌렀지만 Flow에 전송되지 않았습니다. Flow 화면 캡처와 진단 정보를 보내주세요.');
+    }
     const state = `${images.map((i) => i.keys[0])}/${now.pending}/${problems.length}`;
     if (state !== lastState) { lastState = state; changedAt = Date.now(); }
     const quiet = Date.now() - changedAt;
