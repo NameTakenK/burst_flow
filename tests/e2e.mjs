@@ -1,5 +1,5 @@
 // 모의 Flow 페이지에서 확장 전체 흐름을 시험한다. 실제 Flow에는 접속하지 않는다.
-// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved|excel|recover]
+// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved|excel|recover|killgen]
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -108,6 +108,7 @@ try {
     scroll: { timeout: 25 },
     busy: { timeout: 45 },
     recover: { gapMin: 5, gapMax: 5 },
+    killgen: { gapMin: 2, gapMax: 2 },
     quota: { perPrompt: 1, model: 'Nano Banana 3', resolution: '2K', plan: 'pro' },
   }[scenario] ?? {});
   if (scenario === 'quota') await panel.evaluate(() => chrome.storage.local.set({ daily: { date: new Date().toLocaleDateString('sv'), count: 75, images: { 'Nano Banana 3|2K': 75 } } }));
@@ -115,7 +116,7 @@ try {
   if (scenario === 'video') await flow.evaluate(() => { st.mode = 'videocam'; ui(); });
   await panel.reload();
   await panel.waitForFunction(() => document.querySelector('#start').onclick);
-  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok', recover: 'ok' }[scenario];
+  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok', recover: 'ok', killgen: 'ok' }[scenario];
   const list = scenario === 'normal'
     ? '순서,프롬프트,폴더,파일명\n2,REJECT this,과일,bad\n1,"red apple, soft light",과일/빨강,사과\n3,banana,,바나나'
     : scenario === 'multi' ? '1,TWO cats,f,cat'
@@ -179,6 +180,11 @@ try {
     await panel.waitForFunction(() => document.querySelector('td.done'), null, { timeout: 30000 });
     await killWorker(panel); // 첫 작업 뒤 쉬는 동안 종료. 30초 알람이 깨워야 한다
     await panel.waitForFunction(() => document.querySelectorAll('td.done').length === 2 && document.querySelector('#stop').disabled, null, { timeout: 60000 });
+  } else if (scenario === 'killgen') {
+    await panel.click('#start');
+    await flow.waitForFunction(() => sent.length === 1, null, { timeout: 30000 });
+    await killWorker(panel); // 첫 이미지가 나오기 전에 종료
+    await panel.waitForFunction(() => document.querySelector('td.done') && document.querySelector('#stop').disabled, null, { timeout: 60000 });
   } else await runOnce();
   if (scenario === 'blocked') await runOnce(); // 잠금 때문에 아무것도 보내지 않아야 한다
   if (scenario === 'multi') {
@@ -210,6 +216,11 @@ try {
     assert.equal(sent.length, 1);
     assert.equal(jobs[0].status, 'done');
     assert.deepEqual(files, { 'f/cat_1.png': 'second', 'f/cat_2.png': 'm1' });
+  } else if (scenario === 'killgen') {
+    // 결과를 모르는 1번은 다시 만들지 않고, 2번에 1번 이미지(m1)가 저장되면 안 된다
+    assert.equal(sent.length, 2);
+    assert.deepEqual(jobs.map((j) => j.status), ['check', 'done']);
+    assert.deepEqual(files, { 'f/b.png': 'm2' });
   } else if (scenario === 'recover') {
     assert.equal(sent.length, 2);
     assert.deepEqual(files, { 'f/a.png': 'm1', 'f/b.png': 'm2' });
