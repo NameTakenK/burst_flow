@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Burst Flow",
+  "description": "Google Flow에 프롬프트 목록을 순서대로 넣고, 생성된 이미지를 지정한 폴더와 파일명으로 저장합니다.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel", "storage", "downloads", "scripting", "power"],
+  "host_permissions": [
+    "https://flow.google.com/*",
+    "https://flow.google/*",
+    "https://labs.google/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Burst Flow 열기" },
+  "side_panel": { "default_path": "panel.html" }
+}
