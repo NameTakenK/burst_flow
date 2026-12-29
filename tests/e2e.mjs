@@ -1,5 +1,5 @@
 // 모의 Flow 페이지에서 확장 전체 흐름을 시험한다. 실제 Flow에는 접속하지 않는다.
-// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved|excel|recover|killgen|noclass|agent|ignored|trusted]
+// 사용법: node tests/e2e.mjs [normal|multi|blocked|timeout|video|scroll|busy|quota|moved|excel|recover|killgen|noclass|agent|ignored|trusted|lists]
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -117,6 +117,12 @@ try {
     quota: { perPrompt: 1, model: 'Nano Banana 3', resolution: '2K', plan: 'pro' },
   }[scenario] ?? {});
   if (scenario === 'quota') await panel.evaluate(() => chrome.storage.local.set({ daily: { date: new Date().toLocaleDateString('sv'), count: 75, images: { 'Nano Banana 3|2K': 75 } } }));
+  if (scenario === 'lists') { // 이전 버전이 남긴 목록(lists 없음)
+    await panel.evaluate(() => chrome.storage.local.set({ jobs: [{ id: 'x', order: 1, prompt: 'old', folder: '', name: 'old', status: 'done', note: '', images: [] }] }));
+    await killWorker(panel); // 업데이트 직후처럼 저장소에서 다시 읽게 한다
+    await panel.reload();
+    await panel.waitForFunction(() => document.querySelector('#jobs').textContent.includes('old'));
+  }
   await killWorker(panel); // 워커가 메모리에 든 상태 대신 방금 바꾼 저장소를 읽게 한다
   if (scenario === 'noclass') await flow.evaluate(() => trig.removeAttribute('class'));
   // 스크립트의 클릭은 무시하고 실제 입력(isTrusted)만 받는 화면
@@ -140,7 +146,7 @@ try {
   if (scenario === 'video') await flow.evaluate(() => { st.mode = 'videocam'; ui(); });
   await panel.reload();
   await panel.waitForFunction(() => document.querySelector('#start').onclick);
-  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok', recover: 'ok', killgen: 'ok', noclass: 'ok', agent: 'ok', ignored: 'ok', trusted: 'ok' }[scenario];
+  const word = { blocked: 'BLOCK', timeout: 'HANG', video: 'VIDEO', busy: 'BUSY', quota: 'x', moved: 'ok', recover: 'ok', killgen: 'ok', noclass: 'ok', agent: 'ok', ignored: 'ok', trusted: 'ok', lists: 'ok' }[scenario];
   const list = scenario === 'normal'
     ? '순서,프롬프트,폴더,파일명\n2,REJECT this,과일,bad\n1,"red apple, soft light",과일/빨강,사과\n3,banana,,바나나'
     : scenario === 'multi' ? '1,TWO cats,f,cat'
@@ -216,6 +222,37 @@ try {
     await panel.click('#diagnose');
     await panel.waitForFunction(() => window.diag);
     assert.ok(JSON.parse(await panel.evaluate(() => window.diag)).composerButtons.length >= 3);
+  } else if (scenario === 'lists') {
+    const options = () => panel.locator('#lists option').allTextContents();
+    const perPrompt = () => panel.inputValue('#perPrompt');
+    const waitList = (text) => panel.waitForFunction((t) => document.querySelector('#lists').selectedOptions[0]?.textContent === t, text);
+    await panel.waitForFunction(() => document.querySelector('#jobs').textContent.includes('never sent'));
+    assert.deepEqual(await options(), ['목록 1 (0/2)']);
+    await panel.click('#newList');
+    await panel.fill('#listName', '목록 1'); // 같은 이름은 거부
+    await panel.click('#naming .primary');
+    await panel.waitForFunction(() => document.querySelector('#nameError').textContent.includes('같은 이름'));
+    await panel.fill('#listName', '둘');
+    await panel.click('#naming .primary');
+    await waitList('둘 (0/0)');
+    await panel.fill('#text', '1,second list,g,c');
+    await panel.click('#load');
+    await waitList('둘 (0/1)');
+    await panel.fill('#perPrompt', '2');
+    await panel.locator('#perPrompt').dispatchEvent('change');
+    await panel.selectOption('#lists', { index: 0 });
+    await waitList('목록 1 (0/2)');
+    assert.equal(await perPrompt(), '1');
+    await panel.selectOption('#lists', { index: 1 });
+    await waitList('둘 (0/1)');
+    assert.equal(await perPrompt(), '2');
+    await panel.fill('#perPrompt', '1');
+    await panel.locator('#perPrompt').dispatchEvent('change');
+    await runOnce();
+    await waitList('둘 (1/1)');
+    assert.deepEqual(await options(), ['목록 1 (0/2)', '둘 (1/1)']);
+    await panel.click('#deleteList');
+    await waitList('목록 1 (0/2)');
   } else await runOnce();
   if (scenario === 'blocked') await runOnce(); // 잠금 때문에 아무것도 보내지 않아야 한다
   if (scenario === 'multi') {
@@ -254,6 +291,11 @@ try {
     assert.equal(sent.length, 0);
     assert.deepEqual(jobs.map((j) => j.status), ['check', 'pending']);
     assert.match(status, /실제 마우스 클릭/);
+  } else if (scenario === 'lists') {
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /^second list\|/);
+    assert.deepEqual(jobs.map((j) => `${j.name}:${j.status}`), ['a:pending', 'b:pending']);
+    assert.deepEqual(files, { 'g/c.png': 'm1' });
   } else if (scenario === 'trusted') {
     assert.equal(sent.length, 2);
     assert.deepEqual(files, { 'f/a.png': 'm1', 'f/b.png': 'm2' });

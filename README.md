@@ -29,6 +29,7 @@ Generating 100 images in Flow by hand means pasting 100 prompts, waiting 100 tim
 - **Image settings.** Choose the model, 1K/2K, aspect ratio and image count. Burst Flow applies them in Flow and checks that they took effect before generating.
 - **Original size.** Saves the original image rather than the on-screen thumbnail.
 - **Runs in the background.** Close the side panel and it keeps going. You get a notification when it finishes or stops.
+- **Multiple job lists.** Keep separate lists, each with its own remaining jobs, model, resolution, ratio and image count, and switch between them when no run is active.
 - **Edit as you go.** Edit, skip or regenerate individual jobs, even during a run.
 - **Paced.** Randomized gaps, long breaks and a daily cap keep requests from bunching up.
 - **Stops when it should.** CAPTCHAs, unusual-activity warnings and usage limits halt the run.
@@ -149,7 +150,7 @@ node --test tests/lib.test.mjs
 node tests/e2e.mjs normal
 ```
 
-Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`, `agent`, `ignored`, `trusted`.
+Other scenarios: `multi`, `blocked`, `timeout`, `video`, `scroll`, `busy`, `quota`, `moved`, `excel`, `recover`, `killgen`, `noclass`, `agent`, `ignored`, `trusted`, `lists`.
 
 Bug reports and pull requests are welcome.
 

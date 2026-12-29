@@ -7,9 +7,10 @@ import { DEFAULTS, LABEL, today } from './config.js';
 const $ = (id) => document.getElementById(id);
 const NUMBERS = Object.keys(DEFAULTS).filter((k) => typeof DEFAULTS[k] === 'number');
 const CHOICES = ['model', 'resolution', 'aspect', 'plan'];
-const LOCKED = ['load', 'file', 'retry', 'clear', 'check', 'pickEditor', 'pickSubmit', 'pickReset', 'readOptions', 'apply', 'trusted', 'perPrompt', ...CHOICES];
+const LOCKED = ['load', 'file', 'retry', 'clear', 'check', 'pickEditor', 'pickSubmit', 'pickReset', 'readOptions', 'apply', 'trusted', 'perPrompt', 'lists', 'newList', 'deleteList', ...CHOICES];
 
 let jobs = [], settings = DEFAULTS, selectors = {}, daily = {}, options = { models: [], aspects: [] }, run = {};
+let lists = [], listId = '';
 
 /** 백그라운드에 명령을 보낸다. 실패하면 이유를 보여 주고 false */
 async function send(cmd, args = {}) {
@@ -45,12 +46,21 @@ function rowOf(j) {
     node('td', { className: j.status, textContent: LABEL[j.status] + (j.note ? `\n${j.note}` : '') }));
 }
 
+function renderLists() {
+  $('lists').replaceChildren(...lists.map((l) => {
+    const items = l.id === listId ? jobs : l.jobs ?? [];
+    return new Option(`${l.name} (${items.filter((j) => j.status === 'done').length}/${items.length})`, l.id);
+  }));
+  $('lists').value = listId;
+}
+
 function renderJobs() {
   $('jobs').replaceChildren(...jobs.map(rowOf));
   render();
 }
 
 function render() {
+  renderLists();
   const n = (...s) => jobs.filter((j) => s.includes(j.status)).length;
   $('summary').textContent = jobs.length
     ? `전체 ${jobs.length} · 완료 ${n('done')} · 문제 ${n('failed', 'check', 'unsaved')} · 남은 예상 시간 약 ${duration(estimateSeconds(n('pending'), settings))} · 오늘 ${daily.date === today() ? daily.count : 0}/${settings.dailyMax}건`
@@ -96,7 +106,7 @@ async function loadJobs(read) {
   let result;
   try { result = await read(); } catch (e) { result = { jobs: [], errors: [e.message] }; }
   if (result.errors.length) { $('errors').textContent = result.errors.join('\n'); return; }
-  if (jobs.some((j) => !['done', 'skipped'].includes(j.status)) && !confirm('지금 목록에 끝나지 않은 작업이 있습니다. 새 목록으로 바꿀까요?')) return;
+  if (jobs.some((j) => !['done', 'skipped'].includes(j.status)) && !confirm('이 목록에 끝나지 않은 작업이 있습니다. 덮어쓸까요?\n(남겨 두려면 취소하고 "새 목록"을 만든 뒤 불러오세요.)')) return;
   if (await send('setJobs', { jobs: result.jobs })) $('text').value = '';
 }
 
@@ -106,9 +116,24 @@ async function readFile(f) {
   return buildJobs(decodeText(buffer));
 }
 
+// ---------- 목록 ----------
+let naming;
+function openNaming(cmd, value) {
+  naming = cmd;
+  $('listName').value = value;
+  $('nameError').textContent = '';
+  $('naming').showModal();
+}
+async function saveName(e) {
+  e.preventDefault();
+  if (await send(naming, { name: $('listName').value })) return $('naming').close();
+  $('nameError').textContent = $('errors').textContent;
+}
+const currentName = () => lists.find((l) => l.id === listId)?.name ?? '';
+
 function exportCsv() {
   const url = URL.createObjectURL(new Blob([resultCsv(jobs, LABEL)], { type: 'text/csv' }));
-  node('a', { href: url, download: `burst-flow-결과-${today()}.csv` }).click();
+  node('a', { href: url, download: `burst-flow-${currentName().replace(/[\\/:*?"<>|]/g, '_')}-${today()}.csv` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
@@ -145,6 +170,8 @@ function receive(s) {
   selectors = s.selectors ?? selectors;
   daily = s.daily ?? daily;
   options = s.options ?? options;
+  lists = s.lists ?? lists;
+  listId = s.listId ?? listId;
   if (s.settings || s.options) showSettings();
   if (s.jobs) { jobs = s.jobs; renderJobs(); } else render();
 }
@@ -173,6 +200,12 @@ async function init() {
     await send('patch', { options: { models, aspects } });
     return `모델 ${models.length}개를 읽었습니다. 현재 Flow: ${[c.model, c.resolution, c.aspect, c.count && `x${c.count}`].filter(Boolean).join(' · ')}`;
   });
+  $('lists').onchange = () => send('switchList', { id: $('lists').value });
+  $('newList').onclick = () => openNaming('newList', `목록 ${lists.length + 1}`);
+  $('renameList').onclick = () => openNaming('renameList', currentName());
+  $('deleteList').onclick = () => { if (confirm(`"${currentName()}" 목록을 지울까요? 저장된 이미지는 그대로 남습니다.`)) send('deleteList'); };
+  $('naming').onsubmit = saveName;
+  $('nameCancel').onclick = () => $('naming').close();
   $('start').onclick = () => send('start');
   $('stop').onclick = () => send('stop');
   $('export').onclick = exportCsv;

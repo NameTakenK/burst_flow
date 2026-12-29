@@ -11,8 +11,9 @@ summary { cursor: pointer; }
 details label { display: flex; justify-content: space-between; margin: 4px 0; }
 input[type=number] { width: 56px; font: inherit; }
 select { font: inherit; max-width: 190px; }
+#lists { flex: 1; min-width: 120px; max-width: none; }
 .hint { opacity: .7; }
-#errors, #editError { color: #d33; white-space: pre-line; margin: 0; }
+#errors, #editError, #nameError { color: #d33; white-space: pre-line; margin: 0; }
 #status { font-weight: 600; margin: 4px 0; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { text-align: left; vertical-align: top; padding: 5px 4px; border-top: 1px solid #8884; overflow-wrap: anywhere; }

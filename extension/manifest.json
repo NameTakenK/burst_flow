@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Burst Flow",
   "description": "Google Flow에 프롬프트 목록을 순서대로 넣고, 생성된 이미지를 지정한 폴더와 파일명으로 저장합니다.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minimum_chrome_version": "120",
   "permissions": ["sidePanel", "storage", "downloads", "scripting", "power", "alarms", "notifications", "debugger"],
   "host_permissions": [

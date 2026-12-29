@@ -5,7 +5,7 @@ import {
   readTiles, classify, added, quotaFor, quotaKey, cooldownMs, checkEdit,
 } from './lib.js';
 import { Halt, flowTab, call, assertReady } from './flow.js';
-import { DEFAULTS, today } from './config.js';
+import { DEFAULTS, IMAGE_KEYS, today } from './config.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const BUSY_REST = 600; // "너무 빠른 요청" 안내 후 쉬는 시간(초). 이어지면 배로 늘린다.
@@ -14,9 +14,11 @@ const MAX_RECOVER = 5;
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
 let jobs, settings, selectors, daily, options, block;
+// 열려 있는 목록의 작업은 jobs에 있고, lists에는 이름과 닫혀 있는 목록의 작업·설정만 둔다.
+let lists, listId;
 let running = false, stopRequested = false, recovered = 0;
 
-const save = () => chrome.storage.local.set({ jobs, settings, selectors, daily, options, block });
+const save = () => chrome.storage.local.set({ jobs, settings, selectors, daily, options, block, lists, listId });
 // 진행 문구를 1초 안팎으로 계속 저장하므로, 실행 중에는 크롬이 이 워커를 유휴 상태로 보고 끄지 않는다.
 let status = '';
 const publish = () => chrome.storage.session.set({ run: { active: running, status, recovered } });
@@ -325,7 +327,7 @@ async function run(resumed = false) {
   }
   if (!stopRequested) {
     const done = jobs.filter((j) => j.status === 'done').length;
-    chrome.notifications.create({ type: 'basic', iconUrl: 'icon128.png', title: `Burst Flow · 완료 ${done}/${jobs.length}`, message });
+    chrome.notifications.create({ type: 'basic', iconUrl: 'icon128.png', title: `Burst Flow · ${current().name} · 완료 ${done}/${jobs.length}`, message });
   }
 }
 
@@ -337,6 +339,8 @@ async function load() {
   daily = { count: 0, images: {}, ...s.daily };
   options = s.options ?? { models: [], aspects: [] };
   block = s.block ?? { at: 0, until: 0 };
+  lists = s.lists ?? [{ id: crypto.randomUUID(), name: '목록 1' }]; // 이전 버전의 목록은 '목록 1'이 된다
+  listId = s.listId ?? lists[0].id;
   // 만드는 도중에 끊긴 작업은 결과를 모르므로 자동으로 다시 만들지 않는다.
   for (const j of jobs) {
     if (j.status !== 'running') continue;
@@ -363,7 +367,47 @@ function find(id) {
 }
 const reset = (job) => Object.assign(job, { status: 'pending', note: '', images: [] });
 
+const current = () => lists.find((l) => l.id === listId);
+const imageSettings = () => Object.fromEntries(IMAGE_KEYS.map((k) => [k, settings[k]]));
+/** 열려 있는 목록을 보관한다. */
+function stash() { Object.assign(current(), { jobs, image: imageSettings() }); }
+function openList(list) {
+  listId = list.id;
+  jobs = list.jobs ?? [];
+  settings = { ...settings, ...list.image };
+  delete list.jobs;
+}
+function listName(name) {
+  const clean = String(name).trim().slice(0, 40);
+  if (!clean) throw new Error('목록 이름을 적어 주세요.');
+  if (lists.some((l) => l.name === clean)) throw new Error('같은 이름의 목록이 있습니다.');
+  return clean;
+}
+
 const commands = {
+  newList(m) {
+    idleOnly();
+    const list = { id: crypto.randomUUID(), name: listName(m.name), jobs: [], image: imageSettings() };
+    stash();
+    lists.push(list);
+    openList(list);
+  },
+  switchList(m) {
+    idleOnly();
+    const list = lists.find((l) => l.id === m.id);
+    if (!list || list.id === listId) return;
+    stash();
+    openList(list);
+  },
+  renameList(m) {
+    if (m.name.trim() !== current().name) current().name = listName(m.name);
+  },
+  deleteList() {
+    idleOnly();
+    if (lists.length < 2) throw new Error('목록이 하나뿐이라 지울 수 없습니다. "목록 비우기"를 써 주세요.');
+    lists = lists.filter((l) => l.id !== listId);
+    openList(lists[0]);
+  },
   start() { idleOnly(); run(); },
   stop() { if (running) { stopRequested = true; setStatus('정지하는 중…'); } },
   setJobs(m) { idleOnly(); jobs = m.jobs.map((j) => ({ ...j, id: crypto.randomUUID() })); },
